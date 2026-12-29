@@ -14,9 +14,11 @@ writing. Regenerate with:
 python3 tests/fixtures/make_fixtures.py
 ```
 
-The generator writes records with leader/09 = `a` (UTF-8). Fixtures for
-MARC-8, malformed and truncated input are added in Phase 2 alongside the
-parser's error tests.
+The generator writes records with leader/09 = `a` (UTF-8). MARC-8, malformed
+and truncated input is covered by the Phase 2 parser tests as in-code byte
+mutations of clean records (see `src/marc/record.rs` tests and
+`tests/parser.rs`) rather than as committed broken fixtures: every case is
+self-documenting and reproducible.
 
 ## Real-world record (pending)
 

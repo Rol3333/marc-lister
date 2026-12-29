@@ -75,24 +75,40 @@ Scope:
     repair + warning;
   - not ISO2709 at all (non-numeric leader, no terminators) → hard error.
 - Encoding: expose `Encoding` from leader/09 immediately (D4); MARC-8
-  payloads lossily decoded with a warning until Phase 5.
+  payloads lossily decoded **without** a warning until Phase 5 (the renderer
+  shows the notice); only a UTF-8-declaring record with invalid UTF-8 warns.
 - Retain raw record bytes for the raw view.
 - Warnings surfaced to the caller (viewer shows them).
 
-Tests (`cargo test`, run on Ubuntu CI):
+**As implemented** (December 2026): `RecordIndex::build` is the pass-1 walk
+(declared lengths, recovery scan for broken ones, CR/LF separators between
+records skipped with a warning, per-record isolation — records indexed before
+a walk error stay usable); `RecordIndex::parse_at` is pass 2;
+`MarcFile::parse` is the eager convenience; `MarcRecord::parse` handles a
+single record; `MarcRecord::to_bytes` re-serializes (round-trip). Repairs
+also cover a wrong base address (directory end found by scanning) and
+unreadable directory entries (field spans recovered by scanning the
+self-delimiting data area). API documented in `src/marc/mod.rs`.
 
-- [ ] fixtures parse; field/subfield/indicator extraction asserted;
-- [ ] malformed leader, bad offsets, truncated record, CRLF pollution →
-      expected error or warning;
-- [ ] multi-record file: index covers file exactly; per-record isolation;
-- [ ] **round-trip property test** *(amended)*: re-serialized clean records
-      equal source bytes;
-- [ ] **random truncation/corruption fuzz** *(amended)*: no panics, only
-      errors/warnings — a Lister plugin gets opened on arbitrary files
-      (`.mrc` is also used by mIRC scripts).
+Tests (`cargo test`, run on Ubuntu CI) — all green:
 
-**Acceptance:** all tests green on Ubuntu; parser has no `windows`/`webview2`
-imports (CI grep); API documented in `src/marc`.
+- [x] fixtures parse; field/subfield/indicator extraction asserted
+      (`tests/parser.rs`, 8 tests);
+- [x] malformed leader, bad offsets, truncated record, CRLF pollution →
+      expected error or warning (unit tests; malformed input is built by
+      mutating bytes in code, not by committing broken fixtures);
+- [x] multi-record file: index covers file exactly; per-record isolation;
+- [x] **round-trip property test** *(amended)*: `to_bytes()` equals the
+      source bytes for every warning-free record, fixtures included;
+- [x] **random truncation/corruption fuzz** *(amended)*: 500 deterministic
+      mutations (byte flips, truncations, junk overwrites) through index,
+      eager parse and single-record parse — no panics.
+
+**Acceptance:** all tests green on Ubuntu (46 tests: 34 unit, 8 integration,
+3 doc, 1 fixture sanity); parser has no Win32/WebView2 imports (CI grep —
+a doc comment in `html/mod.rs` that tripped the grep's literal patterns was
+reworded, which also un-reds the Ubuntu CI job on `main`); API documented in
+`src/marc/mod.rs`.
 
 ## Phase 3 — MARC HTML renderer
 
