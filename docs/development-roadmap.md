@@ -93,7 +93,15 @@ self-delimiting data area). API documented in `src/marc/mod.rs`.
 Tests (`cargo test`, run on Ubuntu CI) — all green:
 
 - [x] fixtures parse; field/subfield/indicator extraction asserted
-      (`tests/parser.rs`, 8 tests);
+      (`tests/parser.rs`: 8 synthetic + 3 real-world tests);
+- [x] **real-world records** *(added during Phase 2 review)*: four
+      *Evolution of the insects* catalogue records (LoC, Columbia, Harvard
+      brief + full with holdings) parse warning-free and round-trip
+      byte-exactly — exercising repeated tags, a non-tag-sorted directory,
+      holdings fields, `$0` authority URIs and vendor quirks (caret-padded
+      control numbers). The analysis also hardened the index: a trailing
+      newline after the last record is skipped silently instead of warning
+      about a nonexistent record;
 - [x] malformed leader, bad offsets, truncated record, CRLF pollution →
       expected error or warning (unit tests; malformed input is built by
       mutating bytes in code, not by committing broken fixtures);
@@ -104,7 +112,7 @@ Tests (`cargo test`, run on Ubuntu CI) — all green:
       mutations (byte flips, truncations, junk overwrites) through index,
       eager parse and single-record parse — no panics.
 
-**Acceptance:** all tests green on Ubuntu (46 tests: 34 unit, 8 integration,
+**Acceptance:** all tests green on Ubuntu (50 tests: 35 unit, 11 integration,
 3 doc, 1 fixture sanity); parser has no Win32/WebView2 imports (CI grep —
 a doc comment in `html/mod.rs` that tripped the grep's literal patterns was
 reworded, which also un-reds the Ubuntu CI job on `main`); API documented in

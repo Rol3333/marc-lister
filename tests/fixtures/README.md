@@ -20,12 +20,36 @@ mutations of clean records (see `src/marc/record.rs` tests and
 `tests/parser.rs`) rather than as committed broken fixtures: every case is
 self-documenting and reproducible.
 
-## Real-world record (pending)
+## Real-world records
 
-The development plan references a real *Evolution of the insects* MARC
-record. When it is added:
+Four catalogue records for the same book — Grimaldi & Engel, *Evolution of
+the insects* (Cambridge University Press, 2005) — one per source catalogue,
+provided for analysis (received 2026-12-30). All four are single,
+structurally clean records: declared lengths exact, directories tiling the
+data exactly, standard 12-byte entries, 40-character 008 fields. They parse
+warning-free and round-trip byte-exactly (`tests/parser.rs`).
 
-* record its provenance in this README (source catalogue, retrieval date);
-  records from the Library of Congress are US federal government works,
-  which are not subject to copyright — but state the source anyway;
-* name it descriptively, e.g. `evolution-of-insects.mrc`.
+| File | Source | Notable contents |
+|---|---|---|
+| `evolution-of-insects-loc-185739055.mrc` | Library of Congress (2016 export) | 18 fields; 001 with leading blanks; two 856 links |
+| `evolution-of-insects-columbia-237714723.mrc` | Columbia University Libraries | 23 fields; three 035 fields (repeated tags); RDA 336/337; bare authority URIs in `$0` |
+| `evolution-of-insects-harvard-653243931.mrc` | Harvard (brief record) | 18 fields; local 988/906 fields |
+| `evolution-of-insects-harvard-4290743.mrc` | Harvard (full record with holdings) | 23 fields; directory not in ascending tag order (001 after 008); 852/876 holdings; `^^`-padded 010$a; `(uri)`-prefixed authority URIs in `$0` (one with a literal `\|`) |
+
+Original filenames in the source dataset: `marc_1_marc_loc_2016_185739055.mrc`,
+`marc_2_marc_columbia_237714723.mrc`,
+`marc_3_harvard_bibliographic_metadata_653243931.mrc`,
+`marc_4_harvard_bibliographic_metadata_4290743.mrc`.
+
+All four declare UTF-8 (leader/09 = `a`) and contain only ASCII bytes, so
+they exercise structure rather than decoding; the synthetic fixtures and the
+in-code mutations cover non-ASCII, MARC-8 and malformed input.
+
+`scripts/analyze_marc.py` is the structure walker used to vet them (and any
+future candidate fixture): `python3 -I scripts/analyze_marc.py FILE...`.
+
+Licensing: Library of Congress records are US federal government works (not
+subject to copyright). Harvard has released its bibliographic metadata under
+CC0 (Harvard Library's open-metadata policy); Columbia's record is factual
+cataloguing data from the same collection. If you redistribute these
+fixtures, confirm the licence of the dataset you received them from.
