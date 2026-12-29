@@ -33,6 +33,14 @@ fn fixtures_walk_cleanly_by_leader_length() {
         let mut offset = 0usize;
         let mut records = 0usize;
         while offset < buf.len() {
+            // CR/LF between records, and a trailing newline after the last
+            // record, are acceptable (the parser skips them too).
+            while offset < buf.len() && (buf[offset] == b'\r' || buf[offset] == b'\n') {
+                offset += 1;
+            }
+            if offset >= buf.len() {
+                break;
+            }
             assert!(
                 buf.len() - offset >= 25,
                 "{}: truncated record at offset {}",

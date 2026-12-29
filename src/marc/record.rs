@@ -539,15 +539,22 @@ impl RecordIndex {
     /// Walk the file: at each record start, the declared leader length is
     /// used when it lands on a 0x1D; otherwise the extent is recovered by
     /// scanning for the next 0x1D that is followed by another record (or the
-    /// end of the file). CR/LF bytes between records are skipped.
+    /// end of the file). CR/LF bytes between records are skipped; a trailing
+    /// newline after the last record is skipped silently (files saved by
+    /// text-mode tooling end that way — it is normal, not a repair).
     pub fn build(bytes: &[u8]) -> RecordIndex {
         let mut index = RecordIndex::default();
         let mut pos = 0usize;
         while pos < bytes.len() {
-            // Skip CR/LF between records (common in library exports).
+            // Skip CR/LF between records (common in library exports) and at
+            // the end of the file (a trailing newline after the last record
+            // is normal and not warned about).
             let record_start = pos;
             while pos < bytes.len() && (bytes[pos] == b'\r' || bytes[pos] == b'\n') {
                 pos += 1;
+            }
+            if pos >= bytes.len() {
+                break;
             }
             let skipped = pos - record_start;
             if skipped > 0 {
@@ -555,9 +562,6 @@ impl RecordIndex {
                     index.spans.len(),
                     warning(ParseWarningKind::SeparatorBytesSkipped { count: skipped }),
                 ));
-            }
-            if pos >= bytes.len() {
-                break;
             }
             let n = index.spans.len();
             if bytes.len() - pos < LEADER_LEN {
@@ -1006,6 +1010,27 @@ mod tests {
         assert_eq!(file.record_count(), 3);
         assert_eq!(file.records.len(), 3);
         assert!(file.failures.is_empty());
+    }
+
+    #[test]
+    fn test_trailing_newline_at_eof_is_silent() {
+        // A newline after the last record terminator is normal (files saved
+        // by text-mode tooling); it is not "bytes between records" and must
+        // not produce a warning about a record that does not exist.
+        let mut bytes = sample();
+        bytes.extend_from_slice(b"\r\n");
+        let index = RecordIndex::build(&bytes);
+        assert_eq!(index.spans.len(), 1);
+        assert!(index.warnings.is_empty(), "{:?}", index.warnings);
+        assert!(index.errors.is_empty());
+        assert!(index.parse_at(&bytes, 0).is_ok());
+        // Leading blank lines are still separators about which a warning
+        // belongs (a record follows them).
+        let mut bytes = sample();
+        bytes.splice(0..0, b"\r\n".iter().copied());
+        let index = RecordIndex::build(&bytes);
+        assert_eq!(index.spans.len(), 1);
+        assert_eq!(index.warnings.len(), 1);
     }
 
     #[test]
