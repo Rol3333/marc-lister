@@ -10,7 +10,6 @@
 //!   offsets, parse only the current record). The roadmap recommends the
 //!   lazy design; see docs/development-roadmap.md, Phase 2.
 
-use crate::marc::directory::Directory;
 use crate::marc::fields::Field;
 
 /// A parsed MARC21 record.
@@ -97,14 +96,14 @@ pub struct ParseWarning {
 
 impl MarcRecord {
     /// Parse a single record starting at `bytes[0]`.
-    pub fn parse(bytes: &[u8]) -> Result<MarcRecord, ParseError> {
+    pub fn parse(_bytes: &[u8]) -> Result<MarcRecord, ParseError> {
         todo!("Phase 2")
     }
 }
 
 impl MarcFile {
     /// Parse every record in the file.
-    pub fn parse(bytes: &[u8]) -> Result<MarcFile, ParseError> {
+    pub fn parse(_bytes: &[u8]) -> Result<MarcFile, ParseError> {
         todo!("Phase 2 — see the lazy-index alternative in the module docs")
     }
 }

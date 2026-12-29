@@ -27,7 +27,7 @@ impl Directory {
     /// Parse the directory starting at `leader_len` (24) and ending at the
     /// 0x1E terminator. Returns the directory and the base address of data
     /// (byte after the terminator).
-    pub fn parse(bytes: &[u8], entry_length: usize) -> Result<(Directory, usize), crate::marc::record::ParseError> {
+    pub fn parse(_bytes: &[u8], _entry_length: usize) -> Result<(Directory, usize), crate::marc::record::ParseError> {
         todo!("Phase 2")
     }
 }
