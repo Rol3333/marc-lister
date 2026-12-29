@@ -1,0 +1,6 @@
+[plugininstall]
+description=MARC Lister - MARC21 record viewer (ISO2709 .mrc)
+type=wlx
+file=marc-lister.wlx
+file64=marc-lister.wlx64
+defaultdir=marc-lister

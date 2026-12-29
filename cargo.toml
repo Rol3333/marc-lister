@@ -1,0 +1,78 @@
+[package]
+name = "marc-lister"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "MARC21 (ISO2709) record viewer - Double Commander / Total Commander Lister plugin"
+license = "MPL-2.0"
+authors = ["MARC Lister contributors"]
+# Derived from MDView by Remko Weijnen (https://github.com/rweijnen/MDView), MPL-2.0.
+# File-by-file provenance record: docs/mdview-code-reuse.md.
+
+[lib]
+name = "marc_lister_wlx"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+# cdylib builds marc_lister_wlx.dll; the packaging script (Phase 1) renames
+# it to marc-lister.wlx64 / marc-lister.wlx for the plugin installers.
+# rlib lets `cargo test` link the platform-independent marc/ and html/
+# modules on any OS (see .github/workflows/ci.yml).
+
+[[bin]]
+name = "marc-lister"
+path = "src/main.rs"
+# Optional standalone viewer - may be dropped, see docs/architecture.md §12.
+
+[dependencies]
+# src/marc and src/html are std-only by design: no dependencies allowed here.
+# Enforced by CI (grep guard) and by the Ubuntu test job.
+
+# Windows-only deps are cfg-gated (an improvement over MDView, which declares
+# them unconditionally) so parser/renderer tests also run on Linux CI.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Controls",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dwm",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Com",
+    "Win32_System_WinRT",
+    "Win32_Security",
+    "Win32_System_WindowsProgramming",
+    "Win32_Globalization",
+    "Win32_UI_HiDpi",
+    "Win32_Storage_FileSystem",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Com_StructuredStorage",
+] }
+webview2-com = "0.38"
+# For #[implement] (COM objects: the drop target); same version as windows uses.
+windows-core = "0.61"
+widestring = "1.1"
+mime_guess = "2.0.5"
+
+# Removed vs MDView (see docs/mdview-code-reuse.md §4):
+#   pulldown-cmark          - markdown only
+#   unicode-general-category- expected to be markdown/terminal only; confirm
+#                            no retained module uses it before Phase 1 merge
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+panic = "abort"
+
+[features]
+default = []

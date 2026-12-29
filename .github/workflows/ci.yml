@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  core-tests:
+    name: Parser & renderer tests (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Platform-free modules must not import Win32 or WebView2
+        run: |
+          if grep -rn -e 'windows::' -e 'webview2' src/marc src/html; then
+            echo "::error::src/marc and src/html must stay platform-independent (docs/architecture.md §3)"
+            exit 1
+          fi
+      - run: cargo test
+
+  windows-build:
+    name: Windows x64 plugin build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: marc-lister-wlx64
+          path: target/release/marc_lister_wlx.dll

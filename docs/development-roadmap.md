@@ -1,0 +1,179 @@
+# MARC Lister — Development Roadmap
+
+**Status:** Phase 0 deliverable · December 2026
+Supersedes the phase plan in the original development-plan document; changes
+from it are marked *(amended)*.
+
+Branch per phase, merge to `main` only after review: `bootstrap/independent-plugin`,
+`feature/iso2709-parser`, `feature/marc-html-renderer`,
+`feature/multi-record-navigation`, `release/1.0`.
+
+---
+
+## Phase 0 — Assessment and architecture ✅ (this scaffold)
+
+Done: MDView inspected (see docs/mdview-code-reuse.md §2), architecture and
+layer rules defined, target layout scaffolded, CI sketched, synthetic
+fixtures generated and structure-verified.
+
+Remaining before Phase 1: confirmation pass over the local clone (⚠ items in
+mdview-code-reuse.md §3), decisions on architecture §12 open questions.
+
+## Phase 1 — Independent plugin foundation
+
+**Branch:** `bootstrap/independent-plugin`
+**Goal:** a buildable, installable plugin with its own identity showing a
+placeholder page for `.mrc`.
+
+Tasks (extraction order in mdview-code-reuse.md §8):
+
+- [ ] Confirmation pass over every ⚠ module in the local clone.
+- [ ] Identity renames (mdview-code-reuse.md §5), respecting §6.
+- [ ] Remove terminal mode and markdown rendering; move page shell to
+      `src/html/templates.rs`.
+- [ ] Port `build.rs` + `build.ps1` (`marc-lister.wlx64` outputs, zip
+      packaging); re-add `winresource`.
+- [ ] Separate WebView2 user-data folder and ini (`marc-lister.ini`,
+      `[MARCLister]`).
+- [ ] Detection `EXT="MRC"`; placeholder HTML page on open.
+- [ ] Enable CI *(amended: was Phase 5)* — Ubuntu tests + Windows build are
+      already in `.github/workflows/ci.yml`.
+
+**Acceptance:**
+
+- [ ] Windows x64 build succeeds in CI.
+- [ ] Plugin installs in Double Commander (manual add) and Total Commander
+      (pluginst.inf).
+- [ ] MDView and MARC Lister coexist: no DLL, ini, registry, window-class or
+      WebView2-profile conflicts.
+- [ ] F3 opens MARC Lister for `.mrc`; placeholder page renders.
+- [ ] Original MDView installation unaffected.
+
+## Phase 2 — MARC21 ISO2709 parser
+
+**Branch:** `feature/iso2709-parser`
+**Goal:** std-only parser, tested against fixtures, lenient per D3.
+
+Scope:
+
+- Leader: validate 24 bytes, decode named positions; entry-map-driven entry
+  size (no hardcoded 12).
+- Directory: entries, offsets, base address; detect and repair off-by-N
+  offsets when field terminators give unambiguous evidence.
+- Fields: control + data, indicators, subfields, terminators.
+- Multi-record files: **lazy two-pass** — `index(bytes)` scans leader
+  lengths to offsets; `parse_at(index, i)` parses one record *(amended: was
+  eager "handle multiple records"; the lazy design is required for large
+  files, see architecture D2)*.
+- Leniency taxonomy *(amended — this is the biggest real-world risk)*:
+  - leader length wrong but terminator position consistent → repair +
+    warning;
+  - CRLF pollution around terminators → strip + warning;
+  - directory offsets drifted but fields still land on terminators →
+    repair + warning;
+  - not ISO2709 at all (non-numeric leader, no terminators) → hard error.
+- Encoding: expose `Encoding` from leader/09 immediately (D4); MARC-8
+  payloads lossily decoded with a warning until Phase 5.
+- Retain raw record bytes for the raw view.
+- Warnings surfaced to the caller (viewer shows them).
+
+Tests (`cargo test`, run on Ubuntu CI):
+
+- [ ] fixtures parse; field/subfield/indicator extraction asserted;
+- [ ] malformed leader, bad offsets, truncated record, CRLF pollution →
+      expected error or warning;
+- [ ] multi-record file: index covers file exactly; per-record isolation;
+- [ ] **round-trip property test** *(amended)*: re-serialized clean records
+      equal source bytes;
+- [ ] **random truncation/corruption fuzz** *(amended)*: no panics, only
+      errors/warnings — a Lister plugin gets opened on arbitrary files
+      (`.mrc` is also used by mIRC scripts).
+
+**Acceptance:** all tests green on Ubuntu; parser has no `windows`/`webview2`
+imports (CI grep); API documented in `src/marc`.
+
+## Phase 3 — MARC HTML renderer
+
+**Branch:** `feature/marc-html-renderer`
+**Goal:** `MarcRecord` → readable HTML through the WebView2 host.
+
+Features (detailed in `src/html/render.rs`):
+
+- [ ] tag numbers clearly visible; field descriptions where known;
+- [ ] indicators displayed separately; subfield codes distinguished;
+- [ ] control fields readable (008 position breakdown);
+- [ ] raw view from retained record bytes;
+- [ ] light/dark themes via the ported shell (`--marc-lister-*` vars);
+- [ ] all content HTML-escaped (untrusted input);
+- [ ] MARC-8 notice when `Encoding::Marc8` *(amended: no silent mojibake
+      before Phase 5)*;
+- [ ] error pages with raw fallback for unparseable input (architecture §9).
+
+Renderer tests on Ubuntu CI: escaping (angle brackets, quotes, control
+characters), theme classes, tag/subfield structure, MARC-8 notice.
+
+**Acceptance:** a real `.mrc` renders as a formatted record in the Lister
+window in both themes.
+
+## Phase 4 — Viewer functionality
+
+**Branch:** `feature/multi-record-navigation`
+**Goal:** practical browsing.
+
+- [ ] Record index from Phase 2 wired into the viewer; position indicator
+      (`Record 3 of 120`).
+- [ ] Record navigation: Shift+N / Shift+P (or final choice, architecture
+      open question 4) + on-page buttons; N/P still forwarded to host for
+      file navigation.
+- [ ] `ListSearchText` verified against in-page search (`window.find`);
+      cross-record search via the index if it proves cheap.
+- [ ] Large-file behaviour: index-only until a record is viewed; measure
+      the three stages separately (architecture §10) — do not assume the
+      parser is the bottleneck.
+- [ ] Auto-refresh on file change (port of `watch.rs` ⚠) re-indexes and
+      preserves current position where possible.
+
+**Acceptance:** comfortable navigation of a 100 MB export; no UI freezes;
+position indicator correct after refresh.
+
+## Phase 5 — Compatibility, testing, release
+
+**Branch:** `release/1.0`
+**Goal:** v1.0.
+
+- [ ] MARC-8 → Unicode conversion (evaluate maintained mapping crates vs.
+      hand-rolled ANSEL table; decision recorded in mdview-code-reuse.md).
+- [ ] UTF-8 edge cases; encoding-declaration mismatches (leader says `a`
+      but bytes aren't UTF-8 → warning).
+- [ ] Malformed/incomplete/oversized corpus tests; extended fuzzing.
+- [ ] Performance numbers for the three stages, recorded in docs.
+- [ ] Packaging polish; release zip; tagged `v1.0` with source (MPL §3.1).
+- [ ] User documentation: install, supported formats, limitations,
+      troubleshooting (blank window → WebView2 Runtime missing).
+- [ ] MPL-2.0 notice audit (mdview-code-reuse.md §7).
+
+## Risk register
+
+| Risk | Mitigation |
+|---|---|
+| Real-world MARC is dirtier than fixtures | D3 leniency; gather problem records early; fuzzing |
+| `NavigateToString` 2 MB cap on big renders | D1 virtual-URL serving; lazy per-record pages |
+| WebView2 init dominates preview latency | stage-separated measurement before optimizing anything |
+| Blind rename breaks host/API names | rename inventory + do-not-rename list (mdview-code-reuse.md §5–6) |
+| Upstream drift makes cherry-picks painful | keep Phase 1 renames mechanical and well-committed |
+
+## Review gates
+
+One focused assignment per phase; after each phase: inspect diff, review
+architecture decisions, run stated tests, verify acceptance checklist, merge
+to `main`, start next phase from updated `main`. An agent never starts the
+next phase without review of the current one.
+
+## Immediate next steps
+
+1. Create the `marc-lister` GitHub repository (owner: TBD).
+2. Clone MDView into it with `origin`/`upstream` remotes (architecture D9).
+3. Apply this scaffold as the target layout (mdview-code-reuse.md §8).
+4. Run the Phase 1 confirmation pass and settle architecture §12 open
+   questions.
+5. Proceed with Phase 1 on `bootstrap/independent-plugin`.
