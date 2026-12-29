@@ -1,146 +1,744 @@
-//! MARC record → HTML rendering.
+//! MARC record → HTML rendering (Phase 3).
 //!
-//! Phase 1 ships [`placeholder_page_html`]: an informative placeholder shown
-//! until the ISO2709 parser (Phase 2) and the formatted record view
-//! (Phase 3) land. The placeholder deliberately does **not** parse the file;
-//! it only reads the leader's first bytes for a quick sanity check, so no
-//! parsing logic leaks into Phase 1.
+//! [`render_record`] turns one parsed record into the formatted view: a
+//! field table with clearly visible tags, field descriptions where known,
+//! indicators displayed separately, subfield codes distinguished from
+//! values, a labelled breakdown of 008, a collapsible raw view built from
+//! the record's original bytes (never reconstructed from parsed values),
+//! and notices for MARC-8 records and for repairs the parser made.
 //!
-//! Phase 3 will implement [`RenderOptions`]/[`render_record`] as specified
-//! in docs/development-roadmap.md.
+//! The output is a body fragment consumed by
+//! [`crate::html::templates::wrap_html`]. Everything from the record is
+//! HTML-escaped ([`html_text`]); the only markup is this module's own.
+//! Theme colours come from the shell's `--marc-lister-*` CSS variables, so
+//! Light/Dark/Automatic work without renderer knowledge.
+//!
+//! Error pages: [`not_marc_page`] for files that are not ISO2709 at all
+//! (the `.mrc` extension is also used by other software), and
+//! [`parse_error_page`] for records that could not be parsed, with a raw
+//! text fallback so the user is never left with a blank or silent window
+//! (docs/architecture.md §9).
 
-use crate::html::templates::html_text;
-use crate::marc::MarcRecord;
+use crate::html::templates::{MONOSPACE_STACK, html_text};
+use crate::marc::{Encoding, Field, LEADER_LEN, MarcRecord, ParseError, ParseWarning};
 
-/// Options for rendering one record (Phase 3).
+/// Options for rendering one record.
 #[derive(Debug, Clone)]
 pub struct RenderOptions {
-    pub theme: crate::html::templates::PageLook,
-    /// Show the raw-structure view alongside the formatted view.
+    /// Show the collapsible raw-structure view under the formatted view.
     pub show_raw_view: bool,
-    /// Show human-readable field descriptions where known.
+    /// Show human-readable field descriptions where the tag is known.
     pub field_descriptions: bool,
-    /// Highlight subfield codes.
-    pub highlight_subfield_codes: bool,
 }
 
 impl Default for RenderOptions {
     fn default() -> Self {
-        RenderOptions {
-            theme: crate::html::templates::PageLook::default(),
-            show_raw_view: true,
-            field_descriptions: true,
-            highlight_subfield_codes: true,
+        RenderOptions { show_raw_view: true, field_descriptions: true }
+    }
+}
+
+/// The record view's CSS. Colours come from the shell's variables, so the
+/// page follows the theme; the monospace stack is the shell's.
+fn record_css() -> String {
+    format!(
+        "<style>
+.marc-head {{ margin: 0 0 4px; }}
+.marc-title {{ font-size: 1.35em; margin: 0 0 4px; line-height: 1.3; }}
+.marc-sub {{ font-size: 0.9em; opacity: 0.75; margin: 0 0 16px; }}
+.marc-notice {{ border: 1px solid var(--marc-lister-banner-border); background: var(--marc-lister-banner-bg); border-radius: 6px; padding: 8px 12px; margin: 0 0 12px; font-size: 0.9em; }}
+.marc-notice ul {{ margin: 4px 0 0; padding-left: 18px; }}
+table.marc-fields {{ border-collapse: collapse; width: 100%; }}
+.marc-fields td {{ border-top: 1px solid var(--marc-lister-border); padding: 6px 8px 6px 0; vertical-align: top; text-align: left; }}
+.marc-fields tr:first-child td {{ border-top: none; }}
+td.marc-tag {{ font-family: {mono}; font-weight: 600; white-space: nowrap; width: 3.5em; color: var(--marc-lister-link); }}
+td.marc-desc {{ font-size: 0.85em; opacity: 0.75; white-space: nowrap; width: 12em; padding-top: 8px; }}
+td.marc-data {{ word-break: break-word; }}
+.marc-inds {{ font-family: {mono}; font-size: 0.85em; border: 1px solid var(--marc-lister-border); border-radius: 4px; padding: 0 4px; margin-right: 6px; opacity: 0.8; }}
+.marc-subfield {{ white-space: pre-wrap; }}
+.marc-code {{ font-family: {mono}; font-size: 0.85em; font-weight: 600; color: var(--marc-lister-link); }}
+.marc-control-data {{ font-family: {mono}; font-size: 0.9em; }}
+ul.marc-008 {{ margin: 6px 0 0; padding: 0; font-size: 0.85em; list-style: none; }}
+.marc-008 li {{ display: inline-block; margin: 2px 10px 2px 0; }}
+.marc-008-label {{ opacity: 0.75; }}
+details.marc-raw {{ margin: 16px 0 0; }}
+details.marc-raw summary {{ cursor: pointer; font-size: 0.9em; opacity: 0.85; }}
+details.marc-raw pre {{ font-size: 0.85em; line-height: 1.5; }}
+</style>",
+        mono = MONOSPACE_STACK
+    )
+}
+
+/// A human-readable description for a known MARC21 tag; `None` for unknown
+/// tags (rendered with an honest label rather than hidden).
+pub fn tag_description(tag: &str) -> Option<&'static str> {
+    Some(match tag {
+        "001" => "Control number",
+        "003" => "Control number identifier",
+        "005" => "Latest transaction",
+        "006" => "Additional material characteristics",
+        "007" => "Physical description fixed field",
+        "008" => "Fixed-length data elements",
+        "010" => "Library of Congress control number",
+        "020" => "ISBN",
+        "022" => "ISSN",
+        "024" => "Other standard identifier",
+        "035" => "System control number",
+        "040" => "Cataloging source",
+        "041" => "Language code",
+        "050" => "LC call number",
+        "060" => "NLM call number",
+        "082" => "Dewey Decimal number",
+        "090" => "Local call number",
+        "100" => "Main entry — personal name",
+        "110" => "Main entry — corporate name",
+        "111" => "Main entry — meeting name",
+        "130" => "Main entry — uniform title",
+        "245" => "Title statement",
+        "246" => "Varying form of title",
+        "250" => "Edition statement",
+        "260" => "Publication (imprint)",
+        "264" => "Production / publication / distribution",
+        "300" => "Physical description",
+        "336" => "Content type (RDA)",
+        "337" => "Media type (RDA)",
+        "338" => "Carrier type (RDA)",
+        "490" => "Series statement",
+        "500" => "General note",
+        "501" => "With note",
+        "504" => "Bibliography note",
+        "505" => "Formatted contents note",
+        "506" => "Restrictions on access",
+        "510" => "Citation note",
+        "511" => "Participant or performer note",
+        "518" => "Date/place of event note",
+        "520" => "Summary",
+        "521" => "Target audience note",
+        "524" => "Preferred citation",
+        "533" => "Reproduction note",
+        "538" => "System details note",
+        "540" => "Terms governing use",
+        "546" => "Language note",
+        "555" => "Cumulative index / finding aid note",
+        "561" => "Ownership and custodial history",
+        "583" => "Action note",
+        "588" => "Source of description note",
+        "600" => "Subject — personal name",
+        "610" => "Subject — corporate name",
+        "611" => "Subject — meeting name",
+        "630" => "Subject — uniform title",
+        "648" => "Subject — chronological term",
+        "650" => "Subject — topical term",
+        "651" => "Subject — geographic name",
+        "655" => "Index term — genre/form",
+        "700" => "Added entry — personal name",
+        "710" => "Added entry — corporate name",
+        "711" => "Added entry — meeting name",
+        "730" => "Added entry — uniform title",
+        "760" => "Main series entry",
+        "762" => "Subseries entry",
+        "765" => "Original language entry",
+        "767" => "Translation entry",
+        "770" => "Supplement/special issue entry",
+        "772" => "Supplement parent entry",
+        "773" => "Host item entry",
+        "775" => "Other edition entry",
+        "780" => "Preceding entry",
+        "785" => "Succeeding entry",
+        "787" => "Other relationship entry",
+        "800" => "Series added entry — personal name",
+        "810" => "Series added entry — corporate name",
+        "830" => "Series added entry — uniform title",
+        "852" => "Location (holdings)",
+        "856" => "Electronic location and access",
+        "863" => "Enumeration and chronology (item)",
+        "866" => "Textual holdings statement",
+        "876" => "Item information (holdings)",
+        "906" => "Local data",
+        "949" => "Local data",
+        "955" => "Local data",
+        "987" => "Local data",
+        "988" => "Local data",
+        "995" => "Local data",
+        _ => return None,
+    })
+}
+
+/// A few labelled slices of the 008, enough to make it readable. The whole
+/// raw 008 is always shown next to them.
+fn marc008_labels(data: &str) -> Vec<(&'static str, String)> {
+    let chars: Vec<char> = data.chars().collect();
+    let slice = |from: usize, to: usize| -> String {
+        chars.get(from..to).map(|s| s.iter().collect()).unwrap_or_default()
+    };
+    let mut labels = Vec::new();
+    if !slice(0, 6).is_empty() {
+        labels.push(("Entered", slice(0, 6)));
+    }
+    if let Some(&kind) = chars.get(6) {
+        labels.push(("Date type", kind.to_string()));
+    }
+    let date1 = slice(7, 11);
+    if !date1.is_empty() {
+        labels.push(("Date 1", date1));
+    }
+    let date2 = slice(11, 15);
+    if !date2.trim().is_empty() {
+        labels.push(("Date 2", date2));
+    }
+    let place = slice(15, 18);
+    if !place.trim().is_empty() {
+        labels.push(("Place", place));
+    }
+    if let Some(&index) = chars.get(31) {
+        labels.push(("Index", index.to_string()));
+    }
+    if let Some(&form) = chars.get(33) {
+        labels.push(("Literary form", form.to_string()));
+    }
+    let language = slice(35, 38);
+    if !language.trim().is_empty() {
+        labels.push(("Language", language));
+    }
+    labels
+}
+
+/// The record's title line: 245$a (+ $b when present), or a fallback.
+fn title_line(record: &MarcRecord) -> String {
+    let title = record.subfield_values("245", 'a').first().map(|s| s.to_string());
+    match title {
+        Some(title) => match record.subfield_values("245", 'b').first() {
+            Some(subtitle) => format!("{} {}", title, subtitle),
+            None => title,
+        },
+        None => "MARC21 record".to_string(),
+    }
+}
+
+/// Render one parsed record as the formatted view (a body fragment without
+/// the page header; [`record_page`] adds that).
+pub fn render_record(record: &MarcRecord, options: &RenderOptions) -> String {
+    let mut body = String::new();
+
+    // MARC-8 notice: the values were decoded lossily (D4).
+    if record.leader.encoding() != Encoding::Utf8 {
+        body.push_str(
+            "<div class=\"marc-notice\"><strong>MARC-8 record.</strong> \
+             MARC Lister does not convert MARC-8 characters yet (Phase 5), so \
+             non-ASCII text may be shown incorrectly.</div>",
+        );
+    }
+
+    // Repairs the parser made (D3): always visible, never silent.
+    if !record.warnings.is_empty() {
+        body.push_str("<div class=\"marc-notice\"><strong>Repaired while parsing:</strong><ul>");
+        for warning in &record.warnings {
+            body.push_str(&format!("<li>{}</li>", html_text(&warning.to_string())));
+        }
+        body.push_str("</ul></div>");
+    }
+
+    // The fields.
+    body.push_str("<table class=\"marc-fields\">");
+    for field in &record.fields {
+        let tag = field.tag();
+        body.push_str("<tr>");
+        body.push_str(&format!(
+            "<td class=\"marc-tag\" title=\"field {}\">{}</td>",
+            html_text(tag),
+            html_text(tag)
+        ));
+        let description = if options.field_descriptions {
+            tag_description(tag).unwrap_or(if tag == "###" {
+                "tag unreadable (repaired)"
+            } else {
+                "unknown tag"
+            })
+        } else {
+            ""
+        };
+        body.push_str(&format!(
+            "<td class=\"marc-desc\" title=\"{}\">{}</td>",
+            html_text(description),
+            html_text(description)
+        ));
+        match field {
+            Field::Control(control) => {
+                body.push_str("<td class=\"marc-data\">");
+                body.push_str(&format!(
+                    "<span class=\"marc-control-data\">{}</span>",
+                    html_text(&control.data)
+                ));
+                if control.tag == "008" && control.data.len() >= 38 {
+                    body.push_str("<ul class=\"marc-008\">");
+                    for (label, value) in marc008_labels(&control.data) {
+                        body.push_str(&format!(
+                            "<li><span class=\"marc-008-label\">{}:</span> {}</li>",
+                            html_text(label),
+                            html_text(&value)
+                        ));
+                    }
+                    body.push_str("</ul>");
+                }
+                body.push_str("</td>");
+            }
+            Field::Data(data) => {
+                body.push_str("<td class=\"marc-data\">");
+                // Blank indicators stay visible as spaces: a librarian
+                // reads indicators positionally.
+                body.push_str(&format!(
+                    "<span class=\"marc-inds\" title=\"indicators\">{}{}</span>",
+                    html_text(&data.indicator1.to_string()),
+                    html_text(&data.indicator2.to_string())
+                ));
+                for subfield in &data.subfields {
+                    body.push_str(&format!(
+                        "<span class=\"marc-subfield\"><span class=\"marc-code\">${}</span> {}</span>",
+                        html_text(&subfield.code.to_string()),
+                        html_text(&subfield.value)
+                    ));
+                }
+                body.push_str("</td>");
+            }
+        }
+        body.push_str("</tr>");
+    }
+    body.push_str("</table>");
+
+    if options.show_raw_view {
+        body.push_str(&raw_view(record));
+    }
+    body
+}
+
+/// The page for one record: header (title, record position, encoding,
+/// field count) plus [`render_record`]. `walk_warnings` are the index-level
+/// repairs that concern this record (broken record length, skipped
+/// separators); they are shown alongside the record's own warnings.
+pub fn record_page(
+    record: &MarcRecord,
+    record_number: usize,
+    record_count: usize,
+    walk_warnings: &[ParseWarning],
+    options: &RenderOptions,
+) -> String {
+    let mut body = record_css();
+    body.push_str("<div class=\"marc-head\">");
+    body.push_str(&format!(
+        "<h1 class=\"marc-title\">{}</h1>",
+        html_text(&title_line(record))
+    ));
+    let position = if record_count > 1 {
+        format!(
+            "Record {} of {} &middot; record navigation arrives in Phase 4 &middot; ",
+            record_number + 1,
+            record_count
+        )
+    } else {
+        String::new()
+    };
+    let encoding = match record.leader.encoding() {
+        Encoding::Utf8 => "UTF-8",
+        Encoding::Marc8 => "MARC-8",
+        Encoding::Unknown(_) => "unknown",
+    };
+    body.push_str(&format!(
+        "<p class=\"marc-sub\">{}{} fields &middot; {} encoding</p>",
+        position,
+        record.fields.len(),
+        encoding
+    ));
+    body.push_str("</div>");
+
+    // Walk-level warnings first (they concern the file structure), then the
+    // record view with its own warnings.
+    if !walk_warnings.is_empty() {
+        body.push_str(
+            "<div class=\"marc-notice\"><strong>Repaired while reading the file:</strong><ul>",
+        );
+        for warning in walk_warnings {
+            body.push_str(&format!("<li>{}</li>", html_text(&warning.to_string())));
+        }
+        body.push_str("</ul></div>");
+    }
+    body.push_str(&render_record(record, options));
+    body
+}
+
+/// Bytes → display text for raw views: subfield delimiters become ` $`
+/// (immediately followed by the code), field and record terminators become
+/// newlines. Lossy, like the parser's value decoding.
+fn raw_bytes_to_text(bytes: &[u8]) -> String {
+    let display: Vec<u8> = bytes
+        .iter()
+        .flat_map(|&b| match b {
+            crate::marc::SUBFIELD_DELIMITER => vec![b' ', b'$'],
+            crate::marc::FIELD_TERMINATOR | crate::marc::RECORD_TERMINATOR => vec![b'\n'],
+            _ => vec![b],
+        })
+        .collect();
+    String::from_utf8_lossy(&display).into_owned()
+}
+
+/// The raw structure view, built from the record's **original bytes**: the
+/// leader, then one line per field taken from the directory and the data
+/// area, with subfield delimiters shown as `$`. Never reconstructed from
+/// parsed values (docs/development-roadmap.md, Phase 3) — if the directory
+/// cannot be walked, the whole raw record is dumped as text instead.
+fn raw_view(record: &MarcRecord) -> String {
+    let raw = &record.raw;
+    let mut lines = vec![format!(
+        "LDR  {}",
+        String::from_utf8_lossy(&raw[..LEADER_LEN.min(raw.len())])
+    )];
+
+    let base = record.leader.base_address;
+    let data_end = raw.len().saturating_sub(1); // exclude the record terminator
+    let mut walked = false;
+    if (LEADER_LEN + 1..=data_end).contains(&base)
+        && raw.get(base - 1) == Some(&crate::marc::FIELD_TERMINATOR)
+    {
+        let dir = &raw[LEADER_LEN..base - 1];
+        let data = &raw[base..data_end];
+        let entry_length = record.leader.entry_length();
+        let (len_digits, start_digits) = (
+            (record.leader.entry_map[0] - b'0') as usize,
+            (record.leader.entry_map[1] - b'0') as usize,
+        );
+        if entry_length >= 5 && dir.len() % entry_length == 0 {
+            walked = true;
+            for chunk in dir.chunks(entry_length) {
+                let tag = String::from_utf8_lossy(&chunk[..3]).into_owned();
+                let readable = |digits: &[u8]| {
+                    std::str::from_utf8(digits).ok().and_then(|s| s.parse::<usize>().ok())
+                };
+                let (length, start) = (
+                    readable(&chunk[3..3 + len_digits]),
+                    readable(&chunk[3 + len_digits..3 + len_digits + start_digits]),
+                );
+                match (length, start) {
+                    (Some(l), Some(s))
+                        if l > 0 && s + l <= data.len() && data[s + l - 1] == crate::marc::FIELD_TERMINATOR =>
+                    {
+                        lines.push(format!("{}  {}", tag, raw_bytes_to_text(&data[s..s + l - 1])));
+                    }
+                    _ => {
+                        walked = false;
+                        break;
+                    }
+                }
+            }
         }
     }
+    if !walked {
+        // The directory cannot be walked: dump the whole raw record.
+        lines = vec![raw_bytes_to_text(raw)];
+    }
+
+    format!(
+        "<details class=\"marc-raw\"><summary>Raw MARC (original structure)</summary><pre>{}</pre></details>",
+        html_text(&lines.join("\n"))
+    )
 }
 
-/// Render one parsed record as an HTML body fragment (Phase 3).
-pub fn render_record(_record: &MarcRecord, _options: &RenderOptions) -> String {
-    todo!("Phase 3: formatted MARC record view (see docs/development-roadmap.md)")
+/// The page for a file that is not ISO2709 at all. `bytes` is only used for
+/// its length.
+pub fn not_marc_page(path: &str, bytes: &[u8]) -> String {
+    let mut body = record_css();
+    body.push_str(&format!(
+        "<div class=\"marc-head\"><h1 class=\"marc-title\">Not a MARC21 record</h1>\
+         <p class=\"marc-sub\">{} bytes</p></div>\
+         <div class=\"marc-notice\"><strong>This file does not look like a MARC record.</strong><br>\
+         <code>{}</code><br>\
+         The first bytes are not an ISO2709 leader: five digits followed by a \
+         known character coding scheme were expected. The .mrc extension is \
+         also used by other software, such as mIRC scripts.</div>",
+        bytes.len(),
+        html_text(path)
+    ));
+    body
 }
 
-/// What a quick look at the file's first bytes says about it. This is not
-/// parsing: it only checks that the leader could be an ISO2709 leader.
-enum LeaderPeek {
-    /// Bytes 0-4 are digits and byte 9 is a known coding scheme: `a` (UTF-8)
-    /// or blank/MARC-8.
-    LooksLikeMarc { utf8: bool },
-    /// Anything else (including files shorter than a leader).
-    NotMarc,
-}
-
-fn peek_leader(bytes: &[u8]) -> LeaderPeek {
-    if bytes.len() < 24 {
-        return LeaderPeek::NotMarc;
-    }
-    let digits = bytes[0..5].iter().all(|b| b.is_ascii_digit());
-    if !digits {
-        return LeaderPeek::NotMarc;
-    }
-    match bytes[9] {
-        b'a' => LeaderPeek::LooksLikeMarc { utf8: true },
-        b' ' | b'b' => LeaderPeek::LooksLikeMarc { utf8: false },
-        _ => LeaderPeek::NotMarc,
-    }
-}
-
-/// The Phase 1 placeholder page: file name, size and what the leader says,
-/// with an honest note about what arrives in the next phases. All content
-/// from the file name is escaped.
-pub fn placeholder_page_html(path: &str, bytes: &[u8]) -> String {
-    let name = html_text(path);
-    let size = bytes.len();
-    match peek_leader(bytes) {
-        LeaderPeek::LooksLikeMarc { utf8 } => format!(
-            "<div class=\"marc-lister-gate\">\
-             <p><strong>MARC21 file (ISO2709)</strong></p>\
-             <p><code>{name}</code></p>\
-             <p>{size} bytes &middot; leader declares {} encoding</p>\
-             <p>Formatted record display arrives with the ISO2709 parser and \
-             renderer (Phases 2&ndash;3, see docs/development-roadmap.md).</p>\
-             </div>",
-            if utf8 { "UTF-8" } else { "MARC-8" },
-        ),
-        LeaderPeek::NotMarc => format!(
-            "<div class=\"marc-lister-gate\">\
-             <p><strong>This file does not look like a MARC21 record</strong></p>\
-             <p><code>{name}</code></p>\
-             <p>{size} bytes. The first bytes are not an ISO2709 leader: five \
-             digits followed by a known character coding scheme were expected. \
-             (The .mrc extension is also used by other software, such as mIRC \
-             scripts.)</p>\
-             <p>Formatted record display arrives with the ISO2709 parser and \
-             renderer (Phases 2&ndash;3, see docs/development-roadmap.md).</p>\
-             </div>",
-        ),
-    }
+/// The page for a record that could not be parsed, with the raw bytes as a
+/// text fallback — never a blank or silent window (docs/architecture.md §9).
+pub fn parse_error_page(path: &str, error: &ParseError, bytes: &[u8]) -> String {
+    let mut body = record_css();
+    body.push_str(&format!(
+        "<div class=\"marc-head\"><h1 class=\"marc-title\">Could not parse this record</h1>\
+         <p class=\"marc-sub\">{} bytes</p></div>\
+         <div class=\"marc-notice\"><strong>{}</strong><br><code>{}</code></div>\
+         <details class=\"marc-raw\" open><summary>Raw content (text fallback)</summary>\
+         <pre>{}</pre></details>",
+        bytes.len(),
+        html_text(&error.to_string()),
+        html_text(path),
+        html_text(&raw_bytes_to_text(bytes))
+    ));
+    body
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::marc::{DataField, Leader, Subfield};
 
-    fn leader(utf8: bool) -> Vec<u8> {
-        let mut b = vec![b'0'; 24];
-        b[..5].copy_from_slice(b"00968");
-        b[9] = if utf8 { b'a' } else { b' ' };
-        b
+    /// Build one clean record (same layout as the parser tests) and parse
+    /// it, so the rendered output comes from a real parse.
+    fn record(fields: &[(&str, &str)]) -> MarcRecord {
+        let mut directory = Vec::new();
+        let mut data = Vec::new();
+        for (tag, value) in fields {
+            let mut field = Vec::new();
+            if tag.starts_with("00") {
+                field.extend_from_slice(value.as_bytes());
+            } else {
+                // "10" indicators, then $a value.
+                field.extend_from_slice(b"10");
+                field.push(crate::marc::SUBFIELD_DELIMITER);
+                field.push(b'a');
+                field.extend_from_slice(value.as_bytes());
+            }
+            field.push(crate::marc::FIELD_TERMINATOR);
+            directory
+                .extend_from_slice(format!("{}{:04}{:05}", tag, field.len(), data.len()).as_bytes());
+            data.extend_from_slice(&field);
+        }
+        let base = LEADER_LEN + directory.len() + 1;
+        let total = base + data.len() + 1;
+        let leader = format!("{total:05}nam a22{base:05}   4500");
+        let mut bytes = leader.into_bytes();
+        bytes.extend(directory);
+        bytes.push(crate::marc::FIELD_TERMINATOR);
+        bytes.extend(data);
+        bytes.push(crate::marc::RECORD_TERMINATOR);
+        MarcRecord::parse(&bytes).unwrap()
     }
 
     #[test]
-    fn test_placeholder_of_a_marc_file() {
-        let page = placeholder_page_html(r"C:\lib\catalog.mrc", &leader(true));
-        assert!(page.contains("MARC21 file (ISO2709)"), "{page}");
-        assert!(page.contains("UTF-8"), "{page}");
-        assert!(page.contains("24 bytes"), "{page}");
-        // The path is shown as text inside <code>, never as markup.
-        assert!(page.contains("<code>C:\\lib\\catalog.mrc</code>"), "{page}");
+    fn test_tags_and_descriptions_are_shown() {
+        let page = render_record(
+            &record(&[("001", "12345"), ("245", "A Title :"), ("999", "Mystery")]),
+            &RenderOptions::default(),
+        );
+        assert!(page.contains(">245</td>"), "{page}");
+        assert!(page.contains("Title statement"), "{page}");
+        assert!(page.contains(">001</td>"), "{page}");
+        assert!(page.contains("Control number"), "{page}");
+        // Unknown tags render with an honest label, not hidden.
+        assert!(page.contains("unknown tag"), "{page}");
+        // Descriptions can be turned off.
+        let page = render_record(
+            &record(&[("245", "A Title")]),
+            &RenderOptions { show_raw_view: true, field_descriptions: false },
+        );
+        assert!(!page.contains("Title statement"), "{page}");
     }
 
     #[test]
-    fn test_placeholder_of_a_non_marc_file() {
-        let page = placeholder_page_html("script.mrc", b"; mIRC script, not a MARC record");
-        assert!(page.contains("does not look like a MARC21 record"), "{page}");
+    fn test_indicators_and_subfield_codes() {
+        let rec = record(&[("245", "A Title")]);
+        let page = render_record(&rec, &RenderOptions::default());
+        assert!(page.contains("<span class=\"marc-inds\" title=\"indicators\">10</span>"), "{page}");
+        assert!(page.contains("<span class=\"marc-code\">$a</span> A Title"), "{page}");
+    }
+
+    #[test]
+    fn test_values_are_escaped() {
+        let rec = record(&[("245", "<script>alert(1)</script>")]);
+        let page = render_record(&rec, &RenderOptions::default());
+        assert!(!page.contains("<script>"), "{page}");
+        assert!(page.contains("&lt;script&gt;"), "{page}");
+    }
+
+    #[test]
+    fn test_control_fields_and_008_labels() {
+        let rec = record(&[
+            ("001", "12345"),
+            ("008", "040726s2005    enka     b    001 0 eng  "),
+        ]);
+        let page = render_record(&rec, &RenderOptions::default());
+        assert!(page.contains("marc-control-data\">12345"), "{page}");
+        // The labelled 008 breakdown.
+        assert!(page.contains("Language:</span> eng"), "{page}");
+        assert!(page.contains("Date 1:</span> 2005"), "{page}");
+        assert!(page.contains("Place:</span> enk"), "{page}");
+        assert!(page.contains("Index:</span> 1"), "{page}");
+        assert!(page.contains("Literary form:</span> 0"), "{page}");
+        // A short 008 gets no breakdown, only the raw text.
+        let rec = record(&[("008", "short")]);
+        let page = render_record(&rec, &RenderOptions::default());
+        assert!(!page.contains("marc-008\">"), "{page}");
+    }
+
+    #[test]
+    fn test_marc8_notice() {
+        // A UTF-8 record has no notice.
+        let page = render_record(&record(&[("245", "Title")]), &RenderOptions::default());
+        assert!(!page.contains("MARC-8 record"), "{page}");
+
+        // A MARC-8 record (leader/09 blank) with a non-UTF-8 value: notice,
+        // no parser warning.
+        let mut directory = Vec::new();
+        let mut data = Vec::new();
+        let mut field = vec![b'1', b'0', crate::marc::SUBFIELD_DELIMITER, b'a', 0xE9];
+        field.push(crate::marc::FIELD_TERMINATOR);
+        // tag 245, length 6, start 0.
+        directory.extend_from_slice(b"245000600000");
+        data.extend_from_slice(&field);
+        let base = LEADER_LEN + directory.len() + 1;
+        let total = base + data.len() + 1;
+        let leader = format!("{total:05}nam  22{base:05}   4500");
+        let mut bytes = leader.into_bytes();
+        bytes.extend(directory);
+        bytes.push(crate::marc::FIELD_TERMINATOR);
+        bytes.extend(data);
+        bytes.push(crate::marc::RECORD_TERMINATOR);
+        let rec = MarcRecord::parse(&bytes).unwrap();
+        assert_eq!(rec.leader.encoding(), Encoding::Marc8);
+        assert!(rec.warnings.is_empty(), "MARC-8 does not warn: {:?}", rec.warnings);
+        let page = render_record(&rec, &RenderOptions::default());
+        assert!(page.contains("MARC-8 record"), "{page}");
+        assert!(page.contains("may be shown incorrectly"), "{page}");
+    }
+
+    #[test]
+    fn test_warnings_are_listed() {
+        let mut rec = record(&[("245", "Title")]);
+        rec.warnings.push(ParseWarning {
+            kind: crate::marc::ParseWarningKind::CrlfStripped { values: 2 },
+        });
+        let page = render_record(&rec, &RenderOptions::default());
+        assert!(page.contains("Repaired while parsing"), "{page}");
+        assert!(page.contains("CR/LF stripped from 2 values"), "{page}");
+    }
+
+    #[test]
+    fn test_raw_view_shows_the_original_structure() {
+        let rec = record(&[("245", "A Title"), ("650", "Subject")]);
+        let page = render_record(&rec, &RenderOptions::default());
+        assert!(page.contains("Raw MARC (original structure)"), "{page}");
+        assert!(page.contains("LDR  "), "{page}");
+        assert!(page.contains("245  10 $aA Title"), "{page}");
+        assert!(page.contains("650  10 $aSubject"), "{page}");
+        // Raw view can be turned off.
+        let page = render_record(
+            &rec,
+            &RenderOptions { show_raw_view: false, field_descriptions: true },
+        );
+        assert!(!page.contains("marc-raw"), "{page}");
+    }
+
+    #[test]
+    fn test_record_page_header() {
+        let rec = record(&[("001", "1"), ("245", "A Title :")]);
+        let page = record_page(&rec, 0, 1, &[], &RenderOptions::default());
+        assert!(page.contains("<h1 class=\"marc-title\">A Title :</h1>"), "{page}");
+        assert!(page.contains("2 fields"), "{page}");
+        assert!(page.contains("UTF-8 encoding"), "{page}");
+        assert!(!page.contains("Record 1 of"), "{page}");
+
+        // A multi-record file announces the position and Phase 4.
+        let page = record_page(&rec, 2, 120, &[], &RenderOptions::default());
+        assert!(page.contains("Record 3 of 120"), "{page}");
+        assert!(page.contains("record navigation arrives in Phase 4"), "{page}");
+
+        // Walk-level warnings are shown too.
+        let page = record_page(
+            &rec,
+            0,
+            1,
+            &[ParseWarning {
+                kind: crate::marc::ParseWarningKind::RecordLengthRepaired {
+                    declared: 100,
+                    actual: 99,
+                },
+            }],
+            &RenderOptions::default(),
+        );
+        assert!(page.contains("Repaired while reading the file"), "{page}");
+        assert!(page.contains("record length 100 repaired to 99"), "{page}");
+
+        // No 245: the header falls back.
+        let rec = record(&[("001", "1")]);
+        let page = record_page(&rec, 0, 1, &[], &RenderOptions::default());
+        assert!(page.contains("MARC21 record</h1>"), "{page}");
+    }
+
+    #[test]
+    fn test_not_marc_page() {
+        let page = not_marc_page("script.mrc", b"; mIRC script");
+        assert!(page.contains("Not a MARC21 record"), "{page}");
         assert!(page.contains("mIRC"), "{page}");
+        assert!(page.contains("13 bytes"), "{page}");
+        assert!(page.contains("<code>script.mrc</code>"), "{page}");
     }
 
     #[test]
-    fn test_file_names_are_escaped() {
-        let page = placeholder_page_html("a<b>&\"c\".mrc", &leader(false));
-        assert!(page.contains("a&lt;b&gt;&amp;"), "{page}");
-        assert!(!page.contains("<b>"), "{page}");
-        assert!(page.contains("MARC-8"), "{page}");
+    fn test_parse_error_page_has_a_raw_fallback() {
+        let error = ParseError {
+            kind: crate::marc::ParseErrorKind::Truncated,
+            offset: 42,
+            detail: "no record terminator (0x1D) found".to_string(),
+        };
+        let mut bytes = b"00968nam a2200265 i 4500".to_vec();
+        bytes.extend_from_slice(b"garbage without terminators");
+        let page = parse_error_page("broken.mrc", &error, &bytes);
+        assert!(page.contains("Could not parse this record"), "{page}");
+        assert!(page.contains("truncated record at byte 42"), "{page}");
+        assert!(page.contains("Raw content (text fallback)"), "{page}");
+        assert!(page.contains("garbage without terminators"), "{page}");
+        assert!(page.contains(" open>"), "the fallback starts expanded: {page}");
+    }
+
+    /// A real record renders with its title, descriptions and raw view.
+    #[test]
+    fn test_real_world_loc_record_renders() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/evolution-of-insects-loc-185739055.mrc");
+        let bytes = std::fs::read(&path).unwrap();
+        let rec = MarcRecord::parse(&bytes).unwrap();
+        let page = record_page(&rec, 0, 1, &[], &RenderOptions::default());
+        assert!(page.contains("Evolution of the insects /"), "{page}");
+        assert!(page.contains("Grimaldi, David A."), "{page}");
+        assert!(page.contains("Title statement"), "{page}");
+        assert!(page.contains("Language:</span> eng"), "{page}");
+        assert!(page.contains("18 fields"), "{page}");
+        assert!(page.contains("245  10 $aEvolution of the insects /"), "{page}");
+        assert!(!page.contains("Repaired"), "{page}");
     }
 
     #[test]
-    fn test_short_files_and_odd_coding_are_not_marc() {
-        assert!(matches!(peek_leader(b"123"), LeaderPeek::NotMarc));
-        let mut bytes = leader(true);
-        bytes[9] = b'z';
-        assert!(matches!(peek_leader(&bytes), LeaderPeek::NotMarc));
-        let mut bytes = leader(true);
-        bytes[0] = b'x';
-        assert!(matches!(peek_leader(&bytes), LeaderPeek::NotMarc));
+    fn test_an_empty_data_field_renders() {
+        // A data field whose payload is only indicators (repaired input):
+        // rendered without subfields, not a panic. Built directly, because
+        // the byte builder always writes a subfield. With no 245 value, the
+        // header falls back to a generic title.
+        let rec = MarcRecord {
+            raw: Vec::new(),
+            leader: Leader {
+                record_length: 0,
+                record_status: b'n',
+                record_type: b'a',
+                bibliographic_level: b'm',
+                character_coding: b'a',
+                base_address: 0,
+                entry_map: *b"4500",
+                raw: [b'0'; LEADER_LEN],
+            },
+            fields: vec![Field::Data(DataField {
+                tag: "245".into(),
+                indicator1: '1',
+                indicator2: '0',
+                subfields: vec![Subfield { code: 'a', value: String::new() }],
+            })],
+            warnings: Vec::new(),
+        };
+        let page = render_record(&rec, &RenderOptions::default());
+        assert!(page.contains(">245</td>"), "{page}");
+        assert!(page.contains("title=\"indicators\">10</span>"), "{page}");
+        assert!(page.contains("$a</span> "), "{page}");
+        // And with no 245 at all, the page header falls back.
+        let no_245 = MarcRecord { fields: Vec::new(), ..rec };
+        let page = record_page(&no_245, 0, 1, &[], &RenderOptions::default());
+        assert!(page.contains("MARC21 record</h1>"), "{page}");
     }
 }

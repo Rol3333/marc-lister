@@ -11,13 +11,14 @@
 //!   the cross-platform [`templates::FontSettings`] that the Windows-side
 //!   `settings` module reads and writes.
 //!
-//! * [`render`] turns parsed records into HTML body fragments. Phase 1
-//!   ships a placeholder page; Phase 3 renders formatted records.
+//! * [`render`] turns parsed records into HTML body fragments: the
+//!   formatted record view ([`render::record_page`]) and the error pages
+//!   ([`render::not_marc_page`], [`render::parse_error_page`]).
 
 pub mod render;
 pub mod templates;
 
-pub use render::{placeholder_page_html, render_record, RenderOptions};
+pub use render::{not_marc_page, parse_error_page, record_page, render_record, RenderOptions};
 pub use templates::{
     Bar, BarButton, BarShow, CLOSE_CHOICE, DocumentChoices, DOWNLOAD_GATE, PageLook, FontSettings,
     NOT_MARC, NO_ADDRESS,
