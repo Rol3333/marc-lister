@@ -20,11 +20,12 @@ jobs:
       - run: cargo test
 
   windows-build:
-    name: Windows x64 plugin build
+    name: Windows x64 build & tests
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test
       - run: cargo build --release
       - uses: actions/upload-artifact@v4
         with:
