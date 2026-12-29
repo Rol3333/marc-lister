@@ -4,15 +4,17 @@ A Double Commander / Total Commander Lister (WLX) plugin that displays
 **MARC21 bibliographic records** stored in binary ISO2709 `.mrc` files,
 rendered as readable HTML inside the viewer (F3) window.
 
-> **Status: Phase 0 — scaffold.** This repository currently contains the
-> architecture documents, the target module layout and verified test
-> fixtures. It does **not** yet build a working plugin. See
+> **Status: Phase 1 — independent plugin foundation.** The plugin builds and
+> shows an informative placeholder page for `.mrc` files. The ISO2709 parser
+> (Phase 2) and formatted record display (Phase 3) follow; see
 > [docs/development-roadmap.md](docs/development-roadmap.md).
 
 Derived from [MDView](https://github.com/rweijnen/MDView) by Remko Weijnen
 (MPL-2.0), which provides the WLX integration and WebView2 hosting this
 project reuses. See [docs/mdview-code-reuse.md](docs/mdview-code-reuse.md)
-for the file-by-file provenance record.
+for the file-by-file provenance record. MARC Lister and MDView can be
+installed side by side: separate DLL, settings file, window class and
+WebView2 profile.
 
 ## Documentation
 
@@ -26,14 +28,14 @@ for the file-by-file provenance record.
 
 ```
 src/
-  lib.rs            WLX plugin interface (Phase 1)
-  main.rs           optional standalone viewer (decision pending)
-  viewer.rs         WebView2 hosting (adapted from MDView, Phase 1)
-  *.rs              host-layer modules adapted from MDView (Phase 1)
+  lib.rs            WLX plugin interface
+  viewer.rs         WebView2 hosting
+  *.rs              host-layer modules (adapted from MDView)
   marc/             ISO2709 parser — std-only, no Win32/WebView2 (Phase 2)
-  html/             MARC → HTML renderer — depends only on marc/ (Phase 3)
+  html/             MARC → HTML renderer + page shell (Phase 1: placeholder)
 tests/
   fixtures/         synthetic ISO2709 fixtures (see tests/fixtures/README.md)
+build.ps1           Windows build + packaging (plugin only)
 ```
 
 ## Building (Windows)
@@ -41,11 +43,12 @@ tests/
 Requirements: Rust 1.85+ (edition 2024), Windows 10/11, WebView2 Runtime.
 
 ```powershell
-cargo build --release        # -> target/release/marc_lister_wlx.dll
+cargo build --release                    # -> target/release/marc_lister_wlx.dll
+.\build.ps1 -Release -Package            # -> dist\marc-lister.wlx64/.wlx + zip
 ```
 
-Packaging (rename to `marc-lister.wlx64`, zip with `pluginst.inf`) arrives in
-Phase 1, ported from MDView's `build.ps1`.
+On Linux, `cargo test` still runs the platform-independent parser/renderer
+tests (the Win32 modules are `cfg(windows)`).
 
 ## Installing
 
@@ -53,6 +56,14 @@ Phase 1, ported from MDView's `build.ps1`.
   `marc-lister.wlx64`, and add the `mrc` extension to its detection.
 * **Total Commander:** open the release zip — `pluginst.inf` triggers the
   auto-installer.
+
+A blank viewer window usually means the WebView2 Runtime is missing
+(install the Evergreen Runtime from Microsoft).
+
+## Debugging
+
+Set `MARC_LISTER_DEBUG=1` before starting the file manager; the plugin logs
+to `%TEMP%\marc-lister-debug.log`.
 
 ## Test fixtures
 

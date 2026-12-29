@@ -25,27 +25,29 @@ mdview-code-reuse.md §3), decisions on architecture §12 open questions.
 **Goal:** a buildable, installable plugin with its own identity showing a
 placeholder page for `.mrc`.
 
-Tasks (extraction order in mdview-code-reuse.md §8):
+Tasks (extraction order in mdview-code-reuse.md §8) — code complete
+December 2026, Windows runtime verification pending:
 
-- [ ] Confirmation pass over every ⚠ module in the local clone.
-- [ ] Identity renames (mdview-code-reuse.md §5), respecting §6.
-- [ ] Remove terminal mode and markdown rendering; move page shell to
-      `src/html/templates.rs`.
-- [ ] Port `build.rs` + `build.ps1` (`marc-lister.wlx64` outputs, zip
-      packaging); re-add `winresource`.
-- [ ] Separate WebView2 user-data folder and ini (`marc-lister.ini`,
-      `[MARCLister]`).
-- [ ] Detection `EXT="MRC"`; placeholder HTML page on open.
-- [ ] Enable CI *(amended: was Phase 5)* — Ubuntu tests + Windows build are
-      already in `.github/workflows/ci.yml`.
+- [x] Confirmation pass over every module of the MDView clone.
+- [x] Identity renames (mdview-code-reuse.md §5), respecting §6.
+- [x] Remove terminal mode, standalone exe and markdown rendering; move page
+      shell to `src/html/templates.rs` (resolved decisions 1–3).
+- [x] Port `build.rs` + `build.ps1` (`marc-lister.wlx64` outputs, zip
+      packaging); `winresource` kept.
+- [x] Separate WebView2 user-data folder and ini (`marc-lister.ini`,
+      `[MARC Lister]`).
+- [x] Detection `EXT="MRC"`; placeholder HTML page on open (leader sanity
+      check, non-MARC notice, encoding hint).
+- [x] CI enabled *(amended: was Phase 5)* — Ubuntu tests + layer grep guard +
+      Windows tests and build in `.github/workflows/ci.yml`.
 
 **Acceptance:**
 
-- [ ] Windows x64 build succeeds in CI.
+- [ ] Windows x64 build succeeds in CI (push to GitHub to trigger).
 - [ ] Plugin installs in Double Commander (manual add) and Total Commander
       (pluginst.inf).
-- [ ] MDView and MARC Lister coexist: no DLL, ini, registry, window-class or
-      WebView2-profile conflicts.
+- [ ] MDView and MARC Lister coexist: no DLL, ini, window-class or
+      WebView2-profile conflicts (MARC Lister writes no registry keys).
 - [ ] F3 opens MARC Lister for `.mrc`; placeholder page renders.
 - [ ] Original MDView installation unaffected.
 
@@ -171,9 +173,16 @@ next phase without review of the current one.
 
 ## Immediate next steps
 
-1. Create the `marc-lister` GitHub repository (owner: TBD).
-2. Clone MDView into it with `origin`/`upstream` remotes (architecture D9).
-3. Apply this scaffold as the target layout (mdview-code-reuse.md §8).
-4. Run the Phase 1 confirmation pass and settle architecture §12 open
-   questions.
-5. Proceed with Phase 1 on `bootstrap/independent-plugin`.
+1. ~~Create the `marc-lister` GitHub repository~~ — done:
+   https://github.com/Rol3333/marc-lister (Phase 0 scaffold pushed as the
+   initial commit).
+2. Record MDView's history: the local repository fetches
+   `rweijnen/MDView` as `upstream` and links its history with a
+   tree-preserving merge (`-s ours`, see architecture §12) — no force-push
+   needed.
+3. Push `main` (upload-artifact fixes + resolved-decisions docs) and the
+   `bootstrap/independent-plugin` branch (the Phase 1 transformation).
+4. On a Windows machine: build, install into Double Commander, run the
+   Phase 1 acceptance checklist above.
+5. Merge the branch into `main` after the checklist passes; start Phase 2
+   (ISO2709 parser) from the updated `main`.

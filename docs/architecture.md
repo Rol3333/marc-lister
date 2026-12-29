@@ -1,11 +1,10 @@
 # MARC Lister — Architecture
 
-**Status:** Phase 0 deliverable · December 2026
-**Basis:** inspection of MDView `main` (README, `Cargo.toml`, `pluginst.inf`,
-`src/` listing, `src/lib.rs`, `src/settings.rs`, `src/shortcuts.rs`,
-`src/markdown.rs`, `src/viewer.rs` — navigation paths). Items marked ⚠ are
-inferred from module names / README and must be confirmed against the local
-clone during Phase 1 extraction.
+**Status:** Phase 0 deliverable, decisions resolved · December 2026
+**Basis:** inspection of the complete MDView `main` source (all 21 `src/`
+files, `Cargo.toml`, `build.rs`, `build.ps1`, `pluginst.inf`, manifest,
+workflows). Phase 1 extraction has been performed on branch
+`bootstrap/independent-plugin`.
 
 ---
 
@@ -84,7 +83,6 @@ marc-lister/
 ├── docs/                        Phase 0 deliverables (this file et al.)
 ├── src/
 │   ├── lib.rs                   WLX plugin interface        (Phase 1)
-│   ├── main.rs                  optional standalone viewer  (deferred ⚠)
 │   ├── viewer.rs                WebView2 host               (Phase 1)
 │   ├── files.rs                 file access + .mrc detect   (Phase 1)
 │   ├── links.rs                 link handling, is_marc      (Phase 1)
@@ -108,7 +106,9 @@ marc-lister/
 │   ├── fixture_sanity.rs        fixture structure checks (no parser)
 │   └── fixtures/                synthetic .mrc + generator + README
 ├── Cargo.toml                   deps cfg(windows)-gated; rlib for tests
-├── build.rs                     placeholder → winresource in Phase 1
+├── build.rs                     winresource metadata (DLL version info)
+├── build.ps1                    Windows build + packaging (plugin only)
+├── assets/marc-lister.manifest  DPI awareness / common controls
 ├── pluginst.inf                 TC auto-install metadata
 └── README.md
 ```
@@ -124,7 +124,7 @@ marc-lister/
 | `settings_page` | in-page settings UI (shadow root) | MDView, adapted | 1 |
 | `shortcuts` | shortcut tables, `lister_key` forwarding allowlist | MDView `shortcuts.rs`, adapted | 1 |
 | `files`, `links` | file open/read; extension + link checks | MDView, adapted | 1 |
-| `messages`, `history`, `clipboard`, `contextmenu`, `dark_menu`, `droptarget`, `fonts`, `linkstatus`, `watch`, `zone` | host utilities ⚠ | MDView, adapted | 1 |
+| `messages`, `history`, `clipboard`, `contextmenu`, `dark_menu`, `droptarget`, `fonts`, `linkstatus`, `watch`, `zone` | host utilities | MDView, adapted | 1 |
 | `marc` | ISO2709 → structured records | **new** | 2 |
 | `html` | records → safe HTML | **new** (shell from MDView `markdown.rs`) | 3 |
 
@@ -136,20 +136,28 @@ criterion.
 
 | Artifact | MDView | MARC Lister |
 |---|---|---|
-| GitHub repository | `rweijnen/MDView` | `marc-lister` (owner TBD) |
+| GitHub repository | `rweijnen/MDView` | `Rol3333/marc-lister` |
 | crate name | `mdview` | `marc-lister` |
 | cdylib | `mdview_wlx.dll` → `mdview.wlx64` / `mdview.wlx` | `marc_lister_wlx.dll` → `marc-lister.wlx64` / `marc-lister.wlx` |
-| standalone exe | `mdview.exe` | `marc-lister.exe` (optional, see §12) |
-| plugin ini | `mdview.ini`, section `[MDView]` | `marc-lister.ini`, section `[MARCLister]` |
-| registry (standalone) | `HKCU\Software\MDView` | `HKCU\Software\MarcLister` |
-| debug env var | `MDVIEW_DEBUG` | `MARC_LISTER_DEBUG` ⚠ (confirm mechanics at extraction) |
+| standalone exe | `mdview.exe` | **not shipped** (resolved decision: plugin first) |
+| plugin ini | `mdview.ini`, section `[MDView]` | `marc-lister.ini`, section `[MARC Lister]` |
+| registry | `HKCU\Software\MDView` (standalone viewer only) | **none** (registry store removed with the standalone viewer) |
+| debug env var | `MDVIEW_DEBUG` | `MARC_LISTER_DEBUG` |
 | debug log | `%TEMP%\mdview_debug.log` | `%TEMP%\marc-lister-debug.log` |
-| WebView2 user-data folder | `%LOCALAPPDATA%\MDView\WebView2\{host}-{elevated\|normal}` | `%LOCALAPPDATA%\MarcLister\WebView2\{host}-{elevated\|normal}` (keep the per-host subfolder scheme) |
+| WebView2 user-data folder | `%LOCALAPPDATA%\MDView\WebView2\{host}-{elevated\|normal}` | `%LOCALAPPDATA%\MarcLister\WebView2\{host}-{elevated\|normal}` (per-host subfolder scheme kept) |
 | detection string | `EXT="MD" \| EXT="MARKDOWN"` | `EXT="MRC"` |
-| window class | in `viewer.rs` (RegisterClass — confirm at extraction) | new `MARC_LISTER_*` class |
-| CSS variables | `--mdview-*` | `--marc-lister-*` |
+| window class | `MDViewWebView2Host_{ptr}` | `MarcListerWebView2Host_{ptr}` |
+| virtual URL origin | `https://mdview.example` (+ `unc.`/`drive-x.` subdomains) | `https://marc-lister.example` (same subdomain scheme) |
+| window messages | `WM_MDVIEW_LINK/_NETWORK/_MENU` | `WM_MARCLISTER_LINK/_MENU` (network message removed) |
+| CSS variables / classes | `--mdview-*`, `mdview-*`, `__mdview*` | `--marc-lister-*`, `marc-lister-*`, `__marcLister*` |
 | pluginst.inf `defaultdir` | `mdview` | `marc-lister` |
 | DC registration | — | manual: Options → Plugins → Listers → Add + `mrc` extension |
+
+**Settings keys** (resolved decision): kept `Theme`, `Zoom`, `TextFont`,
+`TextSize`, `HeadingFont`, `OpenDownloadedWithoutAsking`; removed
+`RemoteImages`, `NetworkFiles`, `CodeFont`, `CodeSize`, `DontAskRegister`
+(MARC pages load no remote content; no code fonts; no registration offer;
+no standalone viewer).
 
 MDView's per-host WebView2 subfolder (`totalcmd64-elevated`,
 `double_commander-normal`) is retained as-is: it prevents profile locks when
@@ -253,13 +261,24 @@ will be won. Measurements are recorded in Phase 4/5 with real fixtures.
   pattern).
 * Zone checks (⚠ confirm `zone.rs`) before rendering downloaded files.
 
-## 12. Open questions (decide before/at Phase 1)
+## 12. Resolved decisions (December 2026)
 
-| # | Question | Recommendation |
+All six Phase 0 open questions have been decided; Phase 1 implements them.
+
+| # | Question | Decision |
 |---|---|---|
-| 1 | Keep the standalone exe? | Defer the decision; ship plugin-first, drop `main.rs` if nobody asks for standalone |
-| 2 | Keep terminal mode (`terminal.rs`)? | Drop — markdown/ANSI specific, drags in a dependency (`unicode-general-category`) |
-| 3 | Keep `settings_page` in-page settings UI in Phase 1? | Yes, but trim markdown-only keys (CodeFont/CodeSize); RemoteImages/NetworkFiles keys likely removable since MARC pages load no remote content |
-| 4 | Final record-navigation keys | Shift+N / Shift+P + on-page buttons (D5); confirm no clash with DC conventions |
-| 5 | Repo owner/name | `marc-lister` decided; GitHub owner TBD |
-| 6 | Which host is the reference test platform | Double Commander x64 on Windows 11; TC as compatibility target |
+| 1 | Keep the standalone exe? | **Skip for now — plugin first.** `[[bin]]` target and `main.rs` removed; revisit only if there is demand after 1.0. |
+| 2 | Keep terminal mode (`terminal.rs`)? | **Dropped.** Removed together with the `unicode-general-category` dependency it justified. |
+| 3 | Keep the in-page settings UI? | **Kept, trimmed.** `CodeFont`/`CodeSize` removed; `RemoteImages`/`NetworkFiles` removed (MARC pages load no remote content); `DontAskRegister` removed (no standalone). `askDownloads` (Mark-of-the-Web gate) kept. |
+| 4 | Record-navigation keys | **Shift+N / Shift+P + on-page buttons** (D5). N/P stay forwarded to the host for file navigation. To verify on Windows that Shift+N/Shift+P clash with nothing in Double Commander's Lister. Implemented in Phase 4. |
+| 5 | Repo owner/name | **`Rol3333/marc-lister`** (https://github.com/Rol3333/marc-lister). |
+| 6 | Reference test platform | **Double Commander x64 on Windows 11**; Total Commander as compatibility target. |
+
+One structural note: the GitHub repository was created with a fresh initial
+commit (the Phase 0 scaffold) rather than as a direct MDView clone. To keep
+MDView's history reachable without rewriting that commit, the local
+repository records upstream via a tree-preserving merge
+(`git merge -s ours --allow-unrelated-histories upstream/main`): the history
+graph contains all MDView commits while the tree stays ours. Cherry-picking
+upstream fixes works as before; `git log upstream/main -- <file>` shows a
+file's upstream evolution.
