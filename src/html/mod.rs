@@ -4,7 +4,7 @@
 //!
 //! * `std` only plus `crate::marc` — no file I/O, no Win32, no WebView2, no
 //!   Double Commander types. CI enforces this by building and testing this
-//!   module on Ubuntu and by rejecting `windows::`/`webview2` imports.
+//!   module on Ubuntu and by rejecting Win32 / WebView2 imports.
 //!
 //! * [`templates`] is the page shell (colours, fonts, zoom, bars, panels and
 //!   the page script), adapted from MDView's `src/markdown.rs`; it defines
