@@ -4,9 +4,9 @@
 //! This file is derived from MDView's `src/viewer.rs`
 //! (https://github.com/rweijnen/MDView, MPL-2.0). The remote-images and
 //! network-files machinery was removed (MARC pages load no remote content);
-//! the content pipeline now renders MARC placeholder pages
-//! (`html::render`) instead of Markdown, wrapped in the shared page shell
-//! (`html::templates`). Phase 3 will serve formatted records here.
+//! the content pipeline parses the MARC file with `crate::marc` (index +
+//! current record) and renders it with `html::render`, wrapped in the
+//! shared page shell (`html::templates`). Phase 4 adds record navigation.
 // Modified for MARC Lister (https://github.com/Rol3333/marc-lister), 2026.
 
 use std::cell::RefCell;
@@ -278,9 +278,34 @@ fn create_virtual_resource_response(
                             all.insert(hwnd.0 as isize, crate::watch::Watch::new(file_path, crate::watch::stamp(file_path)));
                         }
                     });
-                    // Phase 1: an informative placeholder page. Phase 3 will
-                    // render the parsed record here.
-                    (crate::html::render::placeholder_page_html(&file_path.display().to_string(), &bytes), Vec::new())
+                    // Phase 3: index the file, parse the current record and
+                    // render it. Phase 4 adds record navigation; for now the
+                    // first record is shown, with its position in the file.
+                    let index = crate::marc::RecordIndex::build(&bytes);
+                    let path_text = file_path.display().to_string();
+                    let page = if !index.recognized() {
+                        crate::html::render::not_marc_page(&path_text, &bytes)
+                    } else {
+                        match index.parse_at(&bytes, 0) {
+                            Ok(record) => {
+                                let walk_warnings: Vec<crate::marc::ParseWarning> = index
+                                    .warnings
+                                    .iter()
+                                    .filter(|(i, _)| *i == 0)
+                                    .map(|(_, warning)| warning.clone())
+                                    .collect();
+                                crate::html::render::record_page(
+                                    &record,
+                                    0,
+                                    index.len(),
+                                    &walk_warnings,
+                                    &crate::html::render::RenderOptions::default(),
+                                )
+                            }
+                            Err(e) => crate::html::render::parse_error_page(&path_text, &e, &bytes),
+                        }
+                    };
+                    (page, Vec::new())
                 }
                 Err(reason) => (
                     crate::html::templates::read_error_html(&file_path.display().to_string(), &reason),

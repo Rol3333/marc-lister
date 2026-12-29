@@ -123,23 +123,41 @@ reworded, which also un-reds the Ubuntu CI job on `main`); API documented in
 **Branch:** `feature/marc-html-renderer`
 **Goal:** `MarcRecord` → readable HTML through the WebView2 host.
 
-Features (detailed in `src/html/render.rs`):
+Features — implemented December 2026 (`src/html/render.rs`, wired into
+`viewer.rs`):
 
-- [ ] tag numbers clearly visible; field descriptions where known;
-- [ ] indicators displayed separately; subfield codes distinguished;
-- [ ] control fields readable (008 position breakdown);
-- [ ] raw view from retained record bytes;
-- [ ] light/dark themes via the ported shell (`--marc-lister-*` vars);
-- [ ] all content HTML-escaped (untrusted input);
-- [ ] MARC-8 notice when `Encoding::Marc8` *(amended: no silent mojibake
-      before Phase 5)*;
-- [ ] error pages with raw fallback for unparseable input (architecture §9).
+- [x] tag numbers clearly visible; field descriptions where known (~120
+      common MARC21 tags; unknown tags get an honest "unknown tag" label
+      rather than being hidden);
+- [x] indicators displayed separately; subfield codes distinguished from
+      values;
+- [x] control fields readable (008 broken into labelled positions: entered,
+      date type, dates, place, index, literary form, language);
+- [x] raw view from retained record bytes, in a collapsible `<details>`:
+      the leader plus one line per field walked from the original
+      directory, `$` for subfield delimiters; a plain text dump when the
+      directory cannot be walked — never reconstructed from parsed values;
+- [x] light/dark themes via the ported shell (all colours through
+      `--marc-lister-*` vars; the renderer knows no colours);
+- [x] all content HTML-escaped (untrusted input);
+- [x] MARC-8 notice when `Encoding::Marc8` *(amended: no silent mojibake
+      before Phase 5)*; parser repairs shown as notices (record-level and
+      file-level separately);
+- [x] error pages with raw fallback for unparseable input (architecture
+      §9), and `not_marc_page` for files that are not ISO2709 at all;
+- [x] page header: title from 245$a(+b), field count, encoding, and
+      "Record n of N" for multi-record files (navigation itself is Phase 4).
 
-Renderer tests on Ubuntu CI: escaping (angle brackets, quotes, control
-characters), theme classes, tag/subfield structure, MARC-8 notice.
+The viewer parses the file on every serve (index + record 0), so reload
+(Ctrl+R) and the file watch re-render current content.
+
+Renderer tests on Ubuntu CI: escaping, tag/description/indicator/subfield
+structure, 008 labels, MARC-8 notice, warnings, raw view, error pages, and
+one real-world record (LoC fixture).
 
 **Acceptance:** a real `.mrc` renders as a formatted record in the Lister
-window in both themes.
+window in both themes — code complete and unit-tested; the in-Lister
+verification happens on Windows with the next build.
 
 ## Phase 4 — Viewer functionality
 

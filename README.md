@@ -4,9 +4,10 @@ A Double Commander / Total Commander Lister (WLX) plugin that displays
 **MARC21 bibliographic records** stored in binary ISO2709 `.mrc` files,
 rendered as readable HTML inside the viewer (F3) window.
 
-> **Status: Phase 1 — independent plugin foundation.** The plugin builds and
-> shows an informative placeholder page for `.mrc` files. The ISO2709 parser
-> (Phase 2) and formatted record display (Phase 3) follow; see
+> **Status: Phase 3 — formatted records.** The plugin parses ISO2709 and
+> renders MARC records (field table with descriptions, indicators,
+> subfields, labelled 008, collapsible raw view, MARC-8 and repair notices,
+> light/dark themes). Multi-record navigation arrives in Phase 4; see
 > [docs/development-roadmap.md](docs/development-roadmap.md).
 
 Derived from [MDView](https://github.com/rweijnen/MDView) by Remko Weijnen
@@ -32,7 +33,7 @@ src/
   viewer.rs         WebView2 hosting
   *.rs              host-layer modules (adapted from MDView)
   marc/             ISO2709 parser — std-only, no Win32/WebView2 (Phase 2)
-  html/             MARC → HTML renderer + page shell (Phase 1: placeholder)
+  html/             MARC → HTML renderer + page shell (Phase 3: formatted records)
 tests/
   fixtures/         synthetic ISO2709 fixtures (see tests/fixtures/README.md)
 build.ps1           Windows build + packaging (plugin only)

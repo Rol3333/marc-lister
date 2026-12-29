@@ -22,8 +22,10 @@
 //! runs the `marc` and `html` tests (parser and renderer) without Windows;
 //! CI (`.github/workflows/ci.yml`) enforces this split.
 //!
-//! Phase 1 shows a placeholder page (see `html::render`); the ISO2709 parser
-//! (Phase 2) and the formatted record view (Phase 3) follow.
+//! Phase 3 renders formatted MARC records (see `html::render`): field table
+//! with tags, descriptions, indicators, subfields, a labelled 008, a raw
+//! view, and notices for MARC-8 records and parser repairs. Record
+//! navigation in multi-record files arrives in Phase 4.
 
 #![allow(non_snake_case)]
 
