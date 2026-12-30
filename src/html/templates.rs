@@ -461,6 +461,14 @@ const PANEL_SCRIPT: &str = r##"
         if (!/^[NnPp1-9]$/.test(e.key)) return;
         var t = e.target;
         if (t && (t.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName))) return;
+        // Record navigation (Phase 4): Shift+N / Shift+P, only when the
+        // record bar is on the page (multi-record files). Without the bar
+        // the key falls through to the host's file navigation below.
+        if (e.shiftKey && /^[NnPp]$/.test(e.key) && document.getElementById('marc-lister-recnav')) {
+            e.preventDefault();
+            webview.postMessage({type: 'recordNav', direction: e.key === 'N' || e.key === 'n' ? 'next' : 'prev'});
+            return;
+        }
         e.preventDefault();
         webview.postMessage({type: 'listerKey', key: e.key.toUpperCase()});
     });
@@ -1259,6 +1267,17 @@ a {{ cursor: pointer; }}
             if (m && m.type === 'zoom' && typeof m.percent === 'number') {{
                 document.documentElement.style.zoom = String(m.percent / 100);
             }}
+        }});
+    }}
+
+    // Record navigation (Phase 4): the bar's buttons. The host answers by
+    // navigating to ?record=N, and the page is served again with that
+    // record. The bar exists only on multi-record pages.
+    if (webview) {{
+        var recnav = document.getElementById('marc-lister-recnav');
+        if (recnav) recnav.addEventListener('click', function(e) {{
+            var b = e.target.closest('button[data-direction]');
+            if (b && !b.disabled) webview.postMessage({{type: 'recordNav', direction: b.getAttribute('data-direction')}});
         }});
     }}
 

@@ -31,6 +31,7 @@ pub fn shortcuts(is_plugin: bool) -> Vec<Group> {
     let mut window = Vec::new();
     if is_plugin {
         reading.push(("N / P", "Next / previous file"));
+        reading.push(("Shift+N / Shift+P", "Next / previous record in the file"));
         reading.push(("1 - 7", "Lister view modes"));
         window.push(("Esc", "Close Lister"));
     } else {

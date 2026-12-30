@@ -63,6 +63,11 @@ ul.marc-008 {{ margin: 6px 0 0; padding: 0; font-size: 0.85em; list-style: none;
 details.marc-raw {{ margin: 16px 0 0; }}
 details.marc-raw summary {{ cursor: pointer; font-size: 0.9em; opacity: 0.85; }}
 details.marc-raw pre {{ font-size: 0.85em; line-height: 1.5; }}
+#marc-lister-recnav {{ display: inline-flex; align-items: center; gap: 2px; }}
+#marc-lister-recnav button {{ font: inherit; font-size: 0.95em; cursor: pointer; border: 1px solid var(--marc-lister-border); background: transparent; border-radius: 4px; padding: 0 8px; color: inherit; }}
+#marc-lister-recnav button:hover:not([disabled]) {{ border-color: var(--marc-lister-link); }}
+#marc-lister-recnav button[disabled] {{ opacity: 0.45; cursor: default; }}
+.marc-position {{ font-variant-numeric: tabular-nums; padding: 0 4px; }}
 </style>",
         mono = MONOSPACE_STACK
     )
@@ -310,15 +315,41 @@ pub fn render_record(record: &MarcRecord, options: &RenderOptions) -> String {
     body
 }
 
-/// The page for one record: header (title, record position, encoding,
+/// The record navigation bar: previous/next buttons and the position
+/// indicator, for multi-record files. The page script (in the shell) turns
+/// clicks and Shift+N / Shift+P into `recordNav` messages; the host answers
+/// by navigating to `?record=N`. Buttons at the ends are disabled. Pure
+/// HTML — no script of its own (the page's CSP only runs the shell's).
+pub fn record_nav_html(record_number: usize, record_count: usize) -> String {
+    if record_count <= 1 {
+        return String::new();
+    }
+    let prev = if record_number == 0 { " disabled" } else { "" };
+    let next = if record_number + 1 >= record_count { " disabled" } else { "" };
+    format!(
+        "<span id=\"marc-lister-recnav\" data-count=\"{record_count}\" \
+         title=\"Record navigation: Shift+N / Shift+P\">\
+         <button type=\"button\" data-direction=\"prev\"{prev}>&#8249; Previous</button> \
+         <span class=\"marc-position\">Record {} of {}</span> \
+         <button type=\"button\" data-direction=\"next\"{next}>Next &#8250;</button>\
+         </span> &middot; ",
+        record_number + 1,
+        record_count,
+    )
+}
+
+/// The page for one record: header (title, record navigation, encoding,
 /// field count) plus [`render_record`]. `walk_warnings` are the index-level
 /// repairs that concern this record (broken record length, skipped
-/// separators); they are shown alongside the record's own warnings.
+/// separators); `file_errors` are the walk errors that stopped the index
+/// (records after them are unreachable) — both are shown alongside the
+/// record's own warnings.
 pub fn record_page(
     record: &MarcRecord,
     record_number: usize,
     record_count: usize,
     walk_warnings: &[ParseWarning],
+    file_errors: &[(usize, ParseError)],
     options: &RenderOptions,
 ) -> String {
     let mut body = record_css();
@@ -327,15 +358,6 @@ pub fn record_page(
         "<h1 class=\"marc-title\">{}</h1>",
         html_text(&title_line(record))
     ));
-    let position = if record_count > 1 {
-        format!(
-            "Record {} of {} &middot; record navigation arrives in Phase 4 &middot; ",
-            record_number + 1,
-            record_count
-        )
-    } else {
-        String::new()
-    };
     let encoding = match record.leader.encoding() {
         Encoding::Utf8 => "UTF-8",
         Encoding::Marc8 => "MARC-8",
@@ -343,7 +365,7 @@ pub fn record_page(
     };
     body.push_str(&format!(
         "<p class=\"marc-sub\">{}{} fields &middot; {} encoding</p>",
-        position,
+        record_nav_html(record_number, record_count),
         record.fields.len(),
         encoding
     ));
@@ -357,6 +379,20 @@ pub fn record_page(
         );
         for warning in walk_warnings {
             body.push_str(&format!("<li>{}</li>", html_text(&warning.to_string())));
+        }
+        body.push_str("</ul></div>");
+    }
+    // Records the walk could not reach: the file ends early for the reader.
+    if !file_errors.is_empty() {
+        body.push_str(
+            "<div class=\"marc-notice\"><strong>Reading stopped early:</strong><ul>",
+        );
+        for (record, error) in file_errors {
+            body.push_str(&format!(
+                "<li>record {}: {}</li>",
+                record + 1,
+                html_text(&error.to_string())
+            ));
         }
         body.push_str("</ul></div>");
     }
@@ -460,14 +496,23 @@ pub fn not_marc_page(path: &str, bytes: &[u8]) -> String {
 
 /// The page for a record that could not be parsed, with the raw bytes as a
 /// text fallback — never a blank or silent window (docs/architecture.md §9).
-pub fn parse_error_page(path: &str, error: &ParseError, bytes: &[u8]) -> String {
+/// In a multi-record file the navigation bar is shown too, so a broken
+/// record does not trap the reader (per-record isolation).
+pub fn parse_error_page(
+    path: &str,
+    error: &ParseError,
+    bytes: &[u8],
+    record_number: usize,
+    record_count: usize,
+) -> String {
     let mut body = record_css();
     body.push_str(&format!(
         "<div class=\"marc-head\"><h1 class=\"marc-title\">Could not parse this record</h1>\
-         <p class=\"marc-sub\">{} bytes</p></div>\
+         <p class=\"marc-sub\">{}{} bytes</p></div>\
          <div class=\"marc-notice\"><strong>{}</strong><br><code>{}</code></div>\
          <details class=\"marc-raw\" open><summary>Raw content (text fallback)</summary>\
          <pre>{}</pre></details>",
+        record_nav_html(record_number, record_count),
         bytes.len(),
         html_text(&error.to_string()),
         html_text(path),
@@ -630,16 +675,19 @@ mod tests {
     #[test]
     fn test_record_page_header() {
         let rec = record(&[("001", "1"), ("245", "A Title :")]);
-        let page = record_page(&rec, 0, 1, &[], &RenderOptions::default());
+        let page = record_page(&rec, 0, 1, &[], &[], &RenderOptions::default());
         assert!(page.contains("<h1 class=\"marc-title\">A Title :</h1>"), "{page}");
         assert!(page.contains("2 fields"), "{page}");
         assert!(page.contains("UTF-8 encoding"), "{page}");
         assert!(!page.contains("Record 1 of"), "{page}");
 
-        // A multi-record file announces the position and Phase 4.
-        let page = record_page(&rec, 2, 120, &[], &RenderOptions::default());
+        // A multi-record file shows the navigation bar.
+        let page = record_page(&rec, 2, 120, &[], &[], &RenderOptions::default());
         assert!(page.contains("Record 3 of 120"), "{page}");
-        assert!(page.contains("record navigation arrives in Phase 4"), "{page}");
+        assert!(page.contains("id=\"marc-lister-recnav\" data-count=\"120\""), "{page}");
+        assert!(page.contains("data-direction=\"prev\""), "{page}");
+        assert!(page.contains("data-direction=\"next\""), "{page}");
+        assert!(page.contains("Shift+N / Shift+P"), "{page}");
 
         // Walk-level warnings are shown too.
         let page = record_page(
@@ -652,6 +700,7 @@ mod tests {
                     actual: 99,
                 },
             }],
+            &[],
             &RenderOptions::default(),
         );
         assert!(page.contains("Repaired while reading the file"), "{page}");
@@ -659,7 +708,7 @@ mod tests {
 
         // No 245: the header falls back.
         let rec = record(&[("001", "1")]);
-        let page = record_page(&rec, 0, 1, &[], &RenderOptions::default());
+        let page = record_page(&rec, 0, 1, &[], &[], &RenderOptions::default());
         assert!(page.contains("MARC21 record</h1>"), "{page}");
     }
 
@@ -681,7 +730,7 @@ mod tests {
         };
         let mut bytes = b"00968nam a2200265 i 4500".to_vec();
         bytes.extend_from_slice(b"garbage without terminators");
-        let page = parse_error_page("broken.mrc", &error, &bytes);
+        let page = parse_error_page("broken.mrc", &error, &bytes, 0, 1);
         assert!(page.contains("Could not parse this record"), "{page}");
         assert!(page.contains("truncated record at byte 42"), "{page}");
         assert!(page.contains("Raw content (text fallback)"), "{page}");
@@ -696,7 +745,7 @@ mod tests {
             .join("tests/fixtures/evolution-of-insects-loc-185739055.mrc");
         let bytes = std::fs::read(&path).unwrap();
         let rec = MarcRecord::parse(&bytes).unwrap();
-        let page = record_page(&rec, 0, 1, &[], &RenderOptions::default());
+        let page = record_page(&rec, 0, 1, &[], &[], &RenderOptions::default());
         assert!(page.contains("Evolution of the insects /"), "{page}");
         assert!(page.contains("Grimaldi, David A."), "{page}");
         assert!(page.contains("Title statement"), "{page}");
@@ -738,7 +787,65 @@ mod tests {
         assert!(page.contains("$a</span> "), "{page}");
         // And with no 245 at all, the page header falls back.
         let no_245 = MarcRecord { fields: Vec::new(), ..rec };
-        let page = record_page(&no_245, 0, 1, &[], &RenderOptions::default());
+        let page = record_page(&no_245, 0, 1, &[], &[], &RenderOptions::default());
         assert!(page.contains("MARC21 record</h1>"), "{page}");
+    }
+
+    #[test]
+    fn test_record_navigation_bar() {
+        let rec = record(&[("245", "A Title")]);
+        // Single record: no bar at all. (The stylesheet always mentions
+        // the id; the bar itself is the id attribute.)
+        let page = record_page(&rec, 0, 1, &[], &[], &RenderOptions::default());
+        assert!(!page.contains("id=\"marc-lister-recnav\""), "{page}");
+
+        // First of three: previous disabled, next enabled.
+        let page = record_page(&rec, 0, 3, &[], &[], &RenderOptions::default());
+        assert!(page.contains("Record 1 of 3"), "{page}");
+        assert!(page.contains("data-direction=\"prev\" disabled"), "{page}");
+        assert!(page.contains("data-direction=\"next\">Next"), "{page}");
+
+        // Middle: both enabled.
+        let page = record_page(&rec, 1, 3, &[], &[], &RenderOptions::default());
+        assert!(page.contains("data-direction=\"prev\">&#8249; Previous"), "{page}");
+        assert!(page.contains("data-direction=\"next\">Next"), "{page}");
+
+        // Last: next disabled.
+        let page = record_page(&rec, 2, 3, &[], &[], &RenderOptions::default());
+        assert!(page.contains("data-direction=\"next\" disabled"), "{page}");
+    }
+
+    #[test]
+    fn test_file_errors_are_listed() {
+        let rec = record(&[("245", "A Title")]);
+        let errors = [(
+            5usize,
+            ParseError {
+                kind: crate::marc::ParseErrorKind::MalformedLeader,
+                offset: 900,
+                detail: "leader bytes 0..5 (record length) are not numeric".to_string(),
+            },
+        )];
+        let page = record_page(&rec, 0, 5, &[], &errors, &RenderOptions::default());
+        assert!(page.contains("Reading stopped early"), "{page}");
+        assert!(page.contains("record 6: malformed leader"), "{page}");
+        assert!(page.contains("are not numeric"), "{page}");
+    }
+
+    #[test]
+    fn test_parse_error_page_keeps_navigation() {
+        let error = ParseError {
+            kind: crate::marc::ParseErrorKind::Truncated,
+            offset: 42,
+            detail: "no record terminator (0x1D) found".to_string(),
+        };
+        // In a multi-record file the broken record does not trap the
+        // reader: the bar is there to move on.
+        let page = parse_error_page("broken.mrc", &error, b"junk", 1, 3);
+        assert!(page.contains("id=\"marc-lister-recnav\""), "{page}");
+        assert!(page.contains("Record 2 of 3"), "{page}");
+        // Single record: no bar.
+        let page = parse_error_page("broken.mrc", &error, b"junk", 0, 1);
+        assert!(!page.contains("id=\"marc-lister-recnav\""), "{page}");
     }
 }

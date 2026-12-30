@@ -24,8 +24,9 @@
 //!
 //! Phase 3 renders formatted MARC records (see `html::render`): field table
 //! with tags, descriptions, indicators, subfields, a labelled 008, a raw
-//! view, and notices for MARC-8 records and parser repairs. Record
-//! navigation in multi-record files arrives in Phase 4.
+//! view, and notices for MARC-8 records and parser repairs. Phase 4 adds
+//! record navigation in multi-record files: Shift+N / Shift+P and the record
+//! bar, via the `?record=N` parameter of the page's virtual URL.
 
 #![allow(non_snake_case)]
 

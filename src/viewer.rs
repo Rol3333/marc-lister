@@ -79,6 +79,10 @@ thread_local! {
     static PANEL_OPEN: RefCell<std::collections::HashSet<isize>> = RefCell::new(std::collections::HashSet::new());
     /// Per viewer: the shown document's file, watched for changes (#17).
     static WATCH: RefCell<HashMap<isize, crate::watch::Watch>> = RefCell::new(HashMap::new());
+    /// Per viewer: the record shown (number, count) of the current multi-
+    /// record file — what the record bar navigates through. Updated on every
+    /// serve, so it always matches the page (also after reload/watch).
+    static CURRENT_RECORDS: RefCell<HashMap<isize, (usize, usize)>> = RefCell::new(HashMap::new());
     /// Per viewer: the documents shown, with their real paths (#46).
     static HISTORY: RefCell<HashMap<isize, crate::history::History>> = RefCell::new(HashMap::new());
     /// Per viewer: the right-click waiting for its menu (see `show_context_menu`).
@@ -252,11 +256,21 @@ fn download_gate(hwnd: HWND, file_path: &Path) -> Option<crate::zone::Mark> {
     (!opened).then_some(mark)
 }
 
+/// The `?record=N` parameter of a virtual URL; 0 without one (or when it is
+/// not a number). The record bar navigates by asking the host to change it.
+fn record_param(url: &str) -> usize {
+    url.split_once("record=")
+        .and_then(|(_, rest)| rest.split(['&', '#']).next())
+        .and_then(|digits| digits.parse().ok())
+        .unwrap_or(0)
+}
+
 fn create_virtual_resource_response(
     hwnd: HWND,
     environment: &ICoreWebView2Environment,
     file_path: &Path,
     dark_mode: bool,
+    record: usize,
 ) -> Option<ICoreWebView2WebResourceResponse> {
     if crate::links::is_marc(file_path) {
         let (html_body, bars) = if let Some(mark) = download_gate(hwnd, file_path) {
@@ -278,31 +292,45 @@ fn create_virtual_resource_response(
                             all.insert(hwnd.0 as isize, crate::watch::Watch::new(file_path, crate::watch::stamp(file_path)));
                         }
                     });
-                    // Phase 3: index the file, parse the current record and
-                    // render it. Phase 4 adds record navigation; for now the
-                    // first record is shown, with its position in the file.
+                    // Index the file, parse the requested record (clamped:
+                    // the file may have changed since the URL was made) and
+                    // render it. Record navigation is the `?record=N` in the
+                    // page's URL; every serve re-reads and re-indexes, so
+                    // reload (Ctrl+R) and the file watch re-render current
+                    // content at the same position.
                     let index = crate::marc::RecordIndex::build(&bytes);
                     let path_text = file_path.display().to_string();
                     let page = if !index.recognized() {
+                        CURRENT_RECORDS.with(|r| r.borrow_mut().insert(hwnd.0 as isize, (0, 0)));
                         crate::html::render::not_marc_page(&path_text, &bytes)
                     } else {
-                        match index.parse_at(&bytes, 0) {
+                        let count = index.len();
+                        let number = record.min(count.saturating_sub(1));
+                        CURRENT_RECORDS.with(|r| r.borrow_mut().insert(hwnd.0 as isize, (number, count)));
+                        match index.parse_at(&bytes, number) {
                             Ok(record) => {
                                 let walk_warnings: Vec<crate::marc::ParseWarning> = index
                                     .warnings
                                     .iter()
-                                    .filter(|(i, _)| *i == 0)
+                                    .filter(|(i, _)| *i == number)
                                     .map(|(_, warning)| warning.clone())
                                     .collect();
                                 crate::html::render::record_page(
                                     &record,
-                                    0,
-                                    index.len(),
+                                    number,
+                                    count,
                                     &walk_warnings,
+                                    &index.errors,
                                     &crate::html::render::RenderOptions::default(),
                                 )
                             }
-                            Err(e) => crate::html::render::parse_error_page(&path_text, &e, &bytes),
+                            Err(e) => crate::html::render::parse_error_page(
+                                &path_text,
+                                &e,
+                                &bytes,
+                                number,
+                                count,
+                            ),
                         }
                     };
                     (page, Vec::new())
@@ -894,6 +922,7 @@ fn cleanup_viewer_state(hwnd: HWND) {
     HISTORY.with(|h| h.borrow_mut().remove(&key));
     PANEL_OPEN.with(|p| p.borrow_mut().remove(&key));
     PENDING_MENU.with(|m| m.borrow_mut().remove(&key));
+    CURRENT_RECORDS.with(|r| r.borrow_mut().remove(&key));
 }
 
 fn unregister_window_class_if_unused() {
@@ -1070,7 +1099,7 @@ fn create_response_for_virtual_url(
         return create_not_found_response(environment);
     }
 
-    create_virtual_resource_response(hwnd, environment, file_path, dark_mode(hwnd))
+    create_virtual_resource_response(hwnd, environment, file_path, dark_mode(hwnd), record_param(url))
 }
 
 /// Send a message to this viewer's page (`PostWebMessageAsJson`).
@@ -1095,6 +1124,45 @@ fn open_settings(hwnd: HWND) {
 fn open_help(hwnd: HWND) {
     let dark = dark_mode(hwnd);
     post_to_page(hwnd, &crate::shortcuts::help_message(true, dark));
+}
+
+/// Record navigation (Phase 4): move to the next or previous record of the
+/// current multi-record file by navigating to `?record=N`. The position
+/// (number, count) was recorded when the page was served; the ends are
+/// guarded here and again by the disabled buttons on the page. Every
+/// navigation is a fresh serve, so the file is re-read and re-indexed —
+/// a file that changed under the viewer simply shows current content.
+fn navigate_record(hwnd: HWND, direction: &str) {
+    let key = hwnd.0 as isize;
+    let Some((current, count)) = CURRENT_RECORDS.with(|r| r.borrow().get(&key).copied()) else {
+        return;
+    };
+    if count <= 1 {
+        return; // single-record file (or not a record page): nothing to do
+    }
+    let target = match direction {
+        "next" => current.saturating_add(1),
+        "prev" => current.saturating_sub(1),
+        _ => return,
+    };
+    if target >= count {
+        return;
+    }
+    let Some(file) = CURRENT_FILES.with(|f| f.borrow().get(&key).cloned()) else {
+        return;
+    };
+    let Some(url) = virtual_url_for_file(Path::new(&file)) else {
+        return;
+    };
+    let url = if target == 0 { url } else { format!("{url}?record={target}") };
+    CONTROLLERS.with(|c| {
+        if let Some(controller) = c.borrow().get(&key) {
+            if let Ok(webview) = unsafe { controller.CoreWebView2() } {
+                let url_wide = pwstr_from_str(&url);
+                let _ = unsafe { webview.Navigate(PCWSTR(url_wide.as_ptr())) };
+            }
+        }
+    });
 }
 
 /// A key for the host's Lister (N / P, 1-9, F7), as if pressed there.
@@ -1356,6 +1424,13 @@ fn handle_page_message(hwnd: HWND, source: &str, msg: &HashMap<String, String>) 
         Some("listerKey") => {
             if let Some(vk) = msg.get("key").and_then(|k| crate::shortcuts::lister_key(k)) {
                 post_key_to_lister(hwnd, vk);
+            }
+        }
+        // Record navigation (Phase 4): the bar's buttons and Shift+N /
+        // Shift+P from the page script.
+        Some("recordNav") => {
+            if let Some(direction) = msg.get("direction") {
+                navigate_record(hwnd, direction);
             }
         }
         Some("saveSettings") => save_settings(hwnd, msg),
@@ -1656,5 +1731,17 @@ mod tests {
             "https://marc-lister.example/docs/img/screen.png",
             r"\\server\share\docs\img\screen.png",
         );
+    }
+
+    // Phase 4: the record parameter of a virtual URL.
+    #[test]
+    fn test_record_param() {
+        assert_eq!(record_param("https://marc-lister.example/docs/a.mrc"), 0);
+        assert_eq!(record_param("https://marc-lister.example/docs/a.mrc?record=3"), 3);
+        assert_eq!(record_param("https://marc-lister.example/docs/a.mrc?record=0"), 0);
+        assert_eq!(record_param("https://marc-lister.example/docs/a.mrc?record=12&x=1"), 12);
+        assert_eq!(record_param("https://marc-lister.example/docs/a.mrc?record=abc"), 0);
+        assert_eq!(record_param("https://marc-lister.example/docs/a.mrc?record="), 0);
+        assert_eq!(record_param("https://marc-lister.example/docs/a.mrc?record=9#x"), 9);
     }
 }
