@@ -26,7 +26,7 @@ dependencies = [
 
 [[package]]
 name = "marc-lister"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "webview2-com",
  "widestring",
