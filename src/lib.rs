@@ -6,6 +6,7 @@
 //! This file is derived from MDView's `src/lib.rs`
 //! (https://github.com/rweijnen/MDView, MPL-2.0).
 //! Architecture: docs/architecture.md.
+// Modified for MARC Lister (https://github.com/Rol3333/marc-lister), 2026.
 //!
 //! ## Module map
 //!

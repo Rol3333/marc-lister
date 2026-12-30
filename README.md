@@ -4,11 +4,10 @@ A Double Commander / Total Commander Lister (WLX) plugin that displays
 **MARC21 bibliographic records** stored in binary ISO2709 `.mrc` files,
 rendered as readable HTML inside the viewer (F3) window.
 
-> **Status: Phase 4 — record navigation.** Formatted MARC records with
-> field descriptions, indicators, subfields, labelled 008, collapsible raw
-> view, MARC-8 and repair notices, light/dark themes — and multi-record
-> files are navigable (Shift+N / Shift+P, record bar). See
-> [docs/development-roadmap.md](docs/development-roadmap.md).
+> **Status: 1.0.** Formatted MARC records (field descriptions, indicators,
+> subfields, labelled 008, collapsible raw view, light/dark themes), MARC-8
+> conversion, multi-record navigation (Shift+N / Shift+P, record bar), and
+> repair notices. See [docs/development-roadmap.md](docs/development-roadmap.md).
 
 Derived from [MDView](https://github.com/rweijnen/MDView) by Remko Weijnen
 (MPL-2.0), which provides the WLX integration and WebView2 hosting this
@@ -65,6 +64,34 @@ A blank viewer window usually means the WebView2 Runtime is missing
 
 Set `MARC_LISTER_DEBUG=1` before starting the file manager; the plugin logs
 to `%TEMP%\marc-lister-debug.log`.
+
+## Supported formats and limitations
+
+* **Supported:** MARC21 records in binary ISO2709 (`.mrc`), single- or
+  multi-record, UTF-8 or MARC-8 encoded.
+* **MARC-8:** all single-byte scripts convert (Latin incl. ANSEL diacritics,
+  Greek, Hebrew, Arabic, Cyrillic). Converted diacritics are shown in
+  decomposed form (base + combining mark). **East Asian (EACC/CJK) content
+  is not converted** — it shows as replacement characters with a notice;
+  the raw view always shows the original bytes.
+* **Not supported:** MARCXML, MARC text format, edited records (the viewer
+  is read-only).
+* Lenient parsing: records with wrong leader lengths or drifted directory
+  offsets are repaired and show a notice; files that are not MARC at all
+  (the `.mrc` extension is also used by mIRC scripts) get an explanatory
+  page.
+
+## Troubleshooting
+
+* **Blank viewer window** — the WebView2 Runtime is missing. Install the
+  [Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+* **F3 opens another viewer for `.mrc`** — in Double Commander, the plugin
+  detection list must include `mrc`: Options → Plugins → Listers →
+  MARC Lister → Configure/activate for the `mrc` extension.
+* **Something looks wrong** — press F1 for the key list, and check the
+  notices at the top of the page (parser repairs are always announced, never
+  silent). Set `MARC_LISTER_DEBUG=1` before starting the file manager and
+  see `%TEMP%\marc-lister-debug.log`.
 
 ## Test fixtures
 

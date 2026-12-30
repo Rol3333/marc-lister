@@ -1,0 +1,29 @@
+name: Release
+
+# Phase 5: on a v* tag, build the plugin, package the release zip and
+# attach it to a GitHub release. The source is in the repository itself,
+# which satisfies MPL-2.0 §3.1 (source availability for the binaries).
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Windows x64 plugin
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test
+      - name: Build and package
+        run: .\build.ps1 -Release -Package -x64
+      - name: Create GitHub release with the zip
+        uses: softprops/action-gh-release@v2
+        with:
+          files: MARC-Lister-v*.zip
+          generate_release_notes: true

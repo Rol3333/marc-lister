@@ -182,12 +182,13 @@ requested record (clamped when the file changed).
       stopped early: record N: …").
 - [x] `ListSearchText` in-record search kept from MDView (`window.find`);
       **cross-record search deferred** — not cheap to do well (the index
-      holds offsets, not text); revisit in Phase 5 with the performance
-      measurements.
+      holds offsets, not text). Phase 5 measurement: a full-text walk of
+      185k records is the 5.9 s "parse all" row — too slow to do on every
+      search keypress, so it stays deferred.
 - [x] Large-file behaviour: index-only until a record is viewed (D2, from
-      Phase 2); only the current record is parsed per serve. The three-stage
-      performance measurement (architecture §10) is Phase 5 work, on real
-      hardware.
+      Phase 2); only the current record is parsed per serve. Measured in
+      Phase 5 (see the performance table): ~110 ms to open 100 MB, ~60 µs
+      per navigation.
 - [x] Auto-refresh on file change (the ported `watch.rs`) re-serves the
       same URL, so the position is preserved (clamped if the file shrank).
 
@@ -200,16 +201,51 @@ in-Lister verification happens on Windows with the next build.
 **Branch:** `release/1.0`
 **Goal:** v1.0.
 
-- [ ] MARC-8 → Unicode conversion (evaluate maintained mapping crates vs.
-      hand-rolled ANSEL table; decision recorded in mdview-code-reuse.md).
-- [ ] UTF-8 edge cases; encoding-declaration mismatches (leader says `a`
+- [x] MARC-8 → Unicode conversion: hand-generated table (no new
+      dependency) from the LC code tables as vendored by pymarc; all
+      single-byte scripts convert (Basic/Extended Latin, Hebrew, Arabic
+      incl. Extended, Cyrillic incl. Extended, Greek, subscripts,
+      superscripts, Greek symbols). EACC (East Asian) content is counted
+      as unmapped, shown as U+FFFD with a visible notice — the raw view
+      always shows the original bytes. Diacritics come out decomposed
+      (MARC-8 combining marks precede their base; base-then-mark is
+      Unicode canonical order, and there is no normalisation crate by
+      design). Decision recorded in mdview-code-reuse.md §7b.
+- [x] UTF-8 edge cases; encoding-declaration mismatches (leader says `a`
       but bytes aren't UTF-8 → warning).
-- [ ] Malformed/incomplete/oversized corpus tests; extended fuzzing.
-- [ ] Performance numbers for the three stages, recorded in docs.
-- [ ] Packaging polish; release zip; tagged `v1.0` with source (MPL §3.1).
-- [ ] User documentation: install, supported formats, limitations,
-      troubleshooting (blank window → WebView2 Runtime missing).
-- [ ] MPL-2.0 notice audit (mdview-code-reuse.md §7).
+- [x] Malformed/incomplete/oversized corpus tests; extended fuzzing
+      (Phase 3/4 corpus tests + real-world records + the
+      every-table-entry decoder sanity test).
+- [x] Performance numbers (below), recorded via `examples/perf.rs`.
+- [x] Packaging polish; release zip via `.github/workflows/release.yml`
+      (a `v*` tag builds, tests, packages with build.ps1 and attaches the
+      zip to a GitHub release; the source is the repository itself, MPL
+      §3.1).
+- [x] User documentation: README (install, supported formats and
+      limitations, troubleshooting incl. the WebView2 blank-window case).
+- [x] MPL-2.0 notice audit (mdview-code-reuse.md §7; one missing header
+      line fixed in src/lib.rs).
+
+### Performance (architecture §10)
+
+`cargo run --release --example perf` — synthetic 100 MB corpus, 185,522
+records (~565 B each), measured on the development sandbox (a shared
+Linux VM; absolute numbers will be faster on the reference Windows
+machine, the ratios are what matter):
+
+| Stage | Cost | Notes |
+|---|---|---|
+| 1. `fs::read` | 92 ms (~1.1 GB/s) | the disk read; not under our control |
+| 2. `RecordIndex::build` | 15 ms (~6.5 GB/s) | what **every open** costs before any record is parsed |
+| 3. parse + render 1 record | 60 µs | what **record navigation** costs (parse 15 µs, render 45 µs, ~7 kB page) |
+| upper bound: parse + render all | 5.9 s | never done by the viewer (one record per serve) |
+
+Reading the table: opening a 100 MB / 185k-record file costs ~110 ms,
+and every Shift+N / Shift+P adds ~60 µs — navigation is effectively
+instant next to WebView2's own page swap. WebView2 initialisation and
+first-paint (the stages the viewer adds on top) are not measurable in
+this harness; if preview latency ever matters, measure them there before
+touching the parser.
 
 ## Risk register
 
