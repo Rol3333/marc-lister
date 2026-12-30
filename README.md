@@ -4,10 +4,10 @@ A Double Commander / Total Commander Lister (WLX) plugin that displays
 **MARC21 bibliographic records** stored in binary ISO2709 `.mrc` files,
 rendered as readable HTML inside the viewer (F3) window.
 
-> **Status: Phase 3 — formatted records.** The plugin parses ISO2709 and
-> renders MARC records (field table with descriptions, indicators,
-> subfields, labelled 008, collapsible raw view, MARC-8 and repair notices,
-> light/dark themes). Multi-record navigation arrives in Phase 4; see
+> **Status: Phase 4 — record navigation.** Formatted MARC records with
+> field descriptions, indicators, subfields, labelled 008, collapsible raw
+> view, MARC-8 and repair notices, light/dark themes — and multi-record
+> files are navigable (Shift+N / Shift+P, record bar). See
 > [docs/development-roadmap.md](docs/development-roadmap.md).
 
 Derived from [MDView](https://github.com/rweijnen/MDView) by Remko Weijnen

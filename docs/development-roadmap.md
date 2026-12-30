@@ -164,21 +164,36 @@ verification happens on Windows with the next build.
 **Branch:** `feature/multi-record-navigation`
 **Goal:** practical browsing.
 
-- [ ] Record index from Phase 2 wired into the viewer; position indicator
-      (`Record 3 of 120`).
-- [ ] Record navigation: Shift+N / Shift+P (or final choice, architecture
-      open question 4) + on-page buttons; N/P still forwarded to host for
-      file navigation.
-- [ ] `ListSearchText` verified against in-page search (`window.find`);
-      cross-record search via the index if it proves cheap.
-- [ ] Large-file behaviour: index-only until a record is viewed; measure
-      the three stages separately (architecture §10) — do not assume the
-      parser is the bottleneck.
-- [ ] Auto-refresh on file change (port of `watch.rs` ⚠) re-indexes and
-      preserves current position where possible.
+**As implemented** (December 2026): the record number lives in the page's
+virtual URL (`?record=N`), so navigation, history (Back steps through
+records), reload and the file watch all flow through the existing serve
+path — every serve re-reads and re-indexes the file and renders the
+requested record (clamped when the file changed).
+
+- [x] Record index from Phase 2 wired into the viewer; position indicator
+      (`Record 3 of 120`) in the record bar.
+- [x] Record navigation: **Shift+N / Shift+P** (resolved decision 4) +
+      on-page ‹/› buttons with disabled ends; N/P still forwarded to the
+      host for file navigation (Shift+N/Shift+P are intercepted by the page
+      script only when the record bar is present, i.e. multi-record files).
+- [x] A broken record does not trap the reader: the error page carries the
+      record bar too (per-record isolation).
+- [x] Walk errors that stop the index are listed on the page ("Reading
+      stopped early: record N: …").
+- [x] `ListSearchText` in-record search kept from MDView (`window.find`);
+      **cross-record search deferred** — not cheap to do well (the index
+      holds offsets, not text); revisit in Phase 5 with the performance
+      measurements.
+- [x] Large-file behaviour: index-only until a record is viewed (D2, from
+      Phase 2); only the current record is parsed per serve. The three-stage
+      performance measurement (architecture §10) is Phase 5 work, on real
+      hardware.
+- [x] Auto-refresh on file change (the ported `watch.rs`) re-serves the
+      same URL, so the position is preserved (clamped if the file shrank).
 
 **Acceptance:** comfortable navigation of a 100 MB export; no UI freezes;
-position indicator correct after refresh.
+position indicator correct after refresh — code complete and unit-tested;
+in-Lister verification happens on Windows with the next build.
 
 ## Phase 5 — Compatibility, testing, release
 
