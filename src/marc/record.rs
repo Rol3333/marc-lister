@@ -129,6 +129,8 @@ pub enum ParseWarningKind {
     MalformedField { tag: String },
     /// CR/LF bytes between records were skipped while indexing.
     SeparatorBytesSkipped { count: usize },
+    /// MARC-8 characters that could not be converted (EACC / unassigned).
+    Marc8Unmapped { count: usize },
 }
 
 impl std::fmt::Display for ParseWarningKind {
@@ -166,6 +168,9 @@ impl std::fmt::Display for ParseWarningKind {
             }
             ParseWarningKind::SeparatorBytesSkipped { count } => {
                 write!(f, "{count} CR/LF bytes skipped between records")
+            }
+            ParseWarningKind::Marc8Unmapped { count } => {
+                write!(f, "{count} MARC-8 characters could not be converted (shown as \u{FFFD})")
             }
         }
     }
@@ -340,10 +345,12 @@ impl MarcRecord {
             .collect()
     }
 
-    /// Re-serialize the record from its parsed values. For records parsed
-    /// without warnings this reproduces the source bytes exactly (the
-    /// round-trip property tested in `tests/parser.rs`); values that were
-    /// repaired, stripped or lossily decoded are written as parsed.
+    /// Re-serialize the record from its parsed values, as UTF-8. For UTF-8
+    /// records parsed without warnings this reproduces the source bytes
+    /// exactly (the round-trip property tested in `tests/parser.rs`);
+    /// values that were repaired, stripped or lossily decoded are written as
+    /// parsed. MARC-8 records deliberately do not round-trip: their values
+    /// were converted to Unicode, so the output is the UTF-8 form.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut body = Vec::new();
         let mut directory_bytes = Vec::new();
@@ -494,13 +501,16 @@ fn parse_span(bytes: &[u8], start: usize, end: usize) -> Result<MarcRecord, Pars
     let mut fields = Vec::with_capacity(spans.len());
     for (tag, (s, l)) in tags.into_iter().zip(spans) {
         // A span always ends at the field terminator; the data excludes it.
-        fields.push(extract_field(&tag, &data[s..s + l - 1], &mut notes));
+        fields.push(extract_field(&tag, &data[s..s + l - 1], leader.encoding(), &mut notes));
     }
     if notes.crlf_stripped > 0 {
         warnings.push(warning(ParseWarningKind::CrlfStripped { values: notes.crlf_stripped }));
     }
     if notes.invalid_utf8 > 0 && leader.encoding() == Encoding::Utf8 {
         warnings.push(warning(ParseWarningKind::InvalidUtf8 { values: notes.invalid_utf8 }));
+    }
+    if notes.marc8_unmapped > 0 {
+        warnings.push(warning(ParseWarningKind::Marc8Unmapped { count: notes.marc8_unmapped }));
     }
     for tag in notes.short_fields.iter().chain(notes.junk_fields.iter()) {
         warnings.push(warning(ParseWarningKind::MalformedField { tag: tag.clone() }));
@@ -955,17 +965,39 @@ mod tests {
     }
 
     #[test]
-    fn test_marc8_records_do_not_warn_about_utf8() {
-        // 0xE9 alone is invalid UTF-8; in a MARC-8 record that is expected.
+    fn test_marc8_values_are_converted() {
+        // MARC-8: the combining acute (0xE2) precedes its base 'e'.
         let bytes = build_record(
-            &[B::D("245", '1', '0', vec![('a', b"Caf\xe9-titel")])],
+            &[B::D("245", '1', '0', vec![('a', b"Caf\xE2e au lait")])],
             b' ',
         );
         let record = MarcRecord::parse(&bytes).unwrap();
         assert_eq!(record.leader.encoding(), Encoding::Marc8);
         assert!(record.warnings.is_empty(), "{:?}", record.warnings);
-        assert_eq!(record.subfield_values("245", 'a'), vec!["Caf\u{FFFD}-titel"]);
-        // The same bytes with a UTF-8 leader do warn.
+        assert_eq!(record.subfield_values("245", 'a'), vec!["Cafe\u{301} au lait"]);
+        // Standalone ANSEL graphics: 0xB1 is ł, 0xF2 is the combining dot
+        // below (which precedes its base in MARC-8).
+        let bytes = build_record(&[B::D("245", '1', '0', vec![('a', b"\xB1\xF2d")])], b' ');
+        let record = MarcRecord::parse(&bytes).unwrap();
+        assert!(record.warnings.is_empty(), "{:?}", record.warnings);
+        assert_eq!(record.subfield_values("245", 'a'), vec!["\u{142}d\u{323}"]);
+    }
+
+    #[test]
+    fn test_marc8_unmapped_bytes_warn() {
+        // 0xA0 is not assigned in ANSEL: one unmapped character, warned.
+        let bytes = build_record(&[B::D("245", '1', '0', vec![('a', b"caf\xA0e")])], b' ');
+        let record = MarcRecord::parse(&bytes).unwrap();
+        assert_eq!(
+            record.warnings[0].kind,
+            ParseWarningKind::Marc8Unmapped { count: 1 }
+        );
+        assert_eq!(record.subfield_values("245", 'a'), vec!["caf\u{FFFD}e"]);
+    }
+
+    #[test]
+    fn test_utf8_declaration_mismatch_still_warns() {
+        // The same bytes with a UTF-8 leader: invalid UTF-8, warned.
         let bytes = build_record(
             &[B::D("245", '1', '0', vec![('a', b"Caf\xe9-titel")])],
             b'a',

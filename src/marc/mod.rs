@@ -55,7 +55,10 @@
 pub mod directory;
 pub mod encoding;
 pub mod fields;
+pub mod marc8;
 pub mod record;
+
+mod marc8_table;
 
 pub use directory::{Directory, DirectoryEntry};
 pub use encoding::Encoding;

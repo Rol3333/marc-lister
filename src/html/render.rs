@@ -224,12 +224,14 @@ fn title_line(record: &MarcRecord) -> String {
 pub fn render_record(record: &MarcRecord, options: &RenderOptions) -> String {
     let mut body = String::new();
 
-    // MARC-8 notice: the values were decoded lossily (D4).
+    // MARC-8 notice (D4): the values were converted from MARC-8; converted
+    // diacritics are decomposed (base + combining mark). Characters that
+    // could not be converted arrive as a Marc8Unmapped warning below.
     if record.leader.encoding() != Encoding::Utf8 {
         body.push_str(
             "<div class=\"marc-notice\"><strong>MARC-8 record.</strong> \
-             MARC Lister does not convert MARC-8 characters yet (Phase 5), so \
-             non-ASCII text may be shown incorrectly.</div>",
+             Converted to Unicode; diacritics are shown in decomposed form. \
+             East Asian (EACC) content is not converted yet.</div>",
         );
     }
 
@@ -642,7 +644,8 @@ mod tests {
         assert!(rec.warnings.is_empty(), "MARC-8 does not warn: {:?}", rec.warnings);
         let page = render_record(&rec, &RenderOptions::default());
         assert!(page.contains("MARC-8 record"), "{page}");
-        assert!(page.contains("may be shown incorrectly"), "{page}");
+        assert!(page.contains("Converted to Unicode"), "{page}");
+        assert!(page.contains("decomposed form"), "{page}");
     }
 
     #[test]

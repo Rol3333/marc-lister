@@ -1,14 +1,15 @@
 //! Field and subfield model, and extraction from raw field bytes.
 //!
-//! ## Encoding policy (Phase 2)
+//! ## Encoding policy (Phase 5)
 //!
-//! Values are decoded as UTF-8, lossily. For records whose leader declares
-//! MARC-8 (leader/09 blank) that is expected to produce replacement
-//! characters — no warning is raised; the renderer shows a "characters may
-//! be wrong" notice, and Phase 5 adds real MARC-8 conversion. When the
-//! leader declares UTF-8 but a value is not valid UTF-8, that *is* worth a
-//! warning, so the extraction notes count it.
+//! Values are decoded according to the record's declared encoding
+//! (leader/09). MARC-8 records are converted to Unicode by
+//! [`crate::marc::marc8`] (all single-byte scripts; EACC content is counted
+//! as unmapped). UTF-8 records are decoded lossily, and a value that is not
+//! valid UTF-8 despite the UTF-8 declaration is counted — the record parser
+//! turns both counts into warnings, so nothing degrades silently.
 
+use crate::marc::encoding::Encoding;
 use crate::marc::record::SUBFIELD_DELIMITER;
 
 /// A MARC field: control field (tag 00X) or data field.
@@ -62,6 +63,9 @@ pub struct ExtractionNotes {
     /// Values that were not valid UTF-8 (only warned when the leader
     /// declares UTF-8).
     pub invalid_utf8: usize,
+    /// Characters a MARC-8 conversion could not map (only counted for MARC-8
+    /// records).
+    pub marc8_unmapped: usize,
     /// Data fields shorter than the two indicators.
     pub short_fields: Vec<String>,
     /// Data fields with bytes before the first subfield delimiter, or a
@@ -75,23 +79,27 @@ pub fn is_control_tag(tag: &str) -> bool {
 }
 
 /// Extract one field from its raw bytes (the field's data, *without* the
-/// trailing field terminator).
-pub fn extract_field(tag: &str, data: &[u8], notes: &mut ExtractionNotes) -> Field {
+/// trailing field terminator), decoding values per the record's declared
+/// `encoding`.
+pub fn extract_field(tag: &str, data: &[u8], encoding: Encoding, notes: &mut ExtractionNotes) -> Field {
     if is_control_tag(tag) {
-        let (text, crlf, invalid) = decode_text(data);
+        let (text, crlf, invalid, unmapped) = decode_text(data, encoding);
         if crlf {
             notes.crlf_stripped += 1;
         }
         if invalid {
             notes.invalid_utf8 += 1;
         }
+        if unmapped > 0 {
+            notes.marc8_unmapped += unmapped;
+        }
         Field::Control(ControlField { tag: tag.to_string(), data: text })
     } else {
-        Field::Data(extract_data_field(tag, data, notes))
+        Field::Data(extract_data_field(tag, data, encoding, notes))
     }
 }
 
-fn extract_data_field(tag: &str, data: &[u8], notes: &mut ExtractionNotes) -> DataField {
+fn extract_data_field(tag: &str, data: &[u8], encoding: Encoding, notes: &mut ExtractionNotes) -> DataField {
     let mut subfields = Vec::new();
     if data.len() < 2 {
         // Not even the two indicators: keep the field, visibly empty.
@@ -126,12 +134,15 @@ fn extract_data_field(tag: &str, data: &[u8], notes: &mut ExtractionNotes) -> Da
             .position(|&b| b == SUBFIELD_DELIMITER)
             .map(|k| value_start + k)
             .unwrap_or(data.len());
-        let (value, crlf, invalid) = decode_text(&data[value_start..value_end]);
+        let (value, crlf, invalid, unmapped) = decode_text(&data[value_start..value_end], encoding);
         if crlf {
             notes.crlf_stripped += 1;
         }
         if invalid {
             notes.invalid_utf8 += 1;
+        }
+        if unmapped > 0 {
+            notes.marc8_unmapped += unmapped;
         }
         subfields.push(Subfield { code, value });
         pos = value_end;
@@ -139,23 +150,28 @@ fn extract_data_field(tag: &str, data: &[u8], notes: &mut ExtractionNotes) -> Da
     DataField { tag: tag.to_string(), indicator1, indicator2, subfields }
 }
 
-/// Decode a value: strip trailing CR/LF (pollution), then decode as UTF-8,
-/// lossily. Returns (text, had CR/LF stripped, was not valid UTF-8).
-fn decode_text(raw: &[u8]) -> (String, bool, bool) {
+/// Decode a value: strip trailing CR/LF (pollution), then decode per the
+/// record's declared encoding — MARC-8 via the converter, otherwise UTF-8,
+/// lossily. Returns (text, had CR/LF stripped, was not valid UTF-8, MARC-8
+/// characters that could not be mapped).
+fn decode_text(raw: &[u8], encoding: Encoding) -> (String, bool, bool, usize) {
     let mut end = raw.len();
     while end > 0 && (raw[end - 1] == b'\r' || raw[end - 1] == b'\n') {
         end -= 1;
     }
     let trimmed = &raw[..end];
     let stripped = trimmed.len() != raw.len();
-    let invalid = std::str::from_utf8(trimmed).is_err();
-    let text = if invalid {
-        String::from_utf8_lossy(trimmed).into_owned()
-    } else {
-        // Safety of the unwrap: checked above.
-        std::str::from_utf8(trimmed).unwrap().to_string()
-    };
-    (text, stripped, invalid)
+    match encoding {
+        Encoding::Marc8 => {
+            let (text, unmapped) = crate::marc::marc8::marc8_to_unicode(trimmed);
+            (text, stripped, false, unmapped)
+        }
+        Encoding::Utf8 | Encoding::Unknown(_) => {
+            let invalid = std::str::from_utf8(trimmed).is_err();
+            let text = String::from_utf8_lossy(trimmed).into_owned();
+            (text, stripped, invalid, 0)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -172,7 +188,7 @@ mod tests {
     #[test]
     fn test_control_field_extraction_strips_crlf() {
         let mut notes = ExtractionNotes::default();
-        let field = extract_field("001", b"12345\r\n", &mut notes);
+        let field = extract_field("001", b"12345\r\n", Encoding::Utf8, &mut notes);
         assert_eq!(
             field,
             Field::Control(ControlField { tag: "001".into(), data: "12345".into() })
@@ -184,7 +200,7 @@ mod tests {
     fn test_data_field_extraction() {
         let mut notes = ExtractionNotes::default();
         let data = b"10\x1faTitle :\x1fbsubtitle";
-        let field = extract_field("245", data, &mut notes);
+        let field = extract_field("245", data, Encoding::Utf8, &mut notes);
         assert_eq!(
             field,
             Field::Data(DataField {
@@ -205,12 +221,12 @@ mod tests {
         let mut notes = ExtractionNotes::default();
         // Shorter than two indicators.
         assert_eq!(
-            extract_field("245", b"1", &mut notes),
+            extract_field("245", b"1", Encoding::Utf8, &mut notes),
             Field::Data(DataField { tag: "245".into(), indicator1: ' ', indicator2: ' ', subfields: vec![] })
         );
         // Junk before the first delimiter is skipped (and noted).
         assert_eq!(
-            extract_field("245", b"10junk\x1faOk", &mut notes),
+            extract_field("245", b"10junk\x1faOk", Encoding::Utf8, &mut notes),
             Field::Data(DataField {
                 tag: "245".into(),
                 indicator1: '1',
@@ -220,7 +236,7 @@ mod tests {
         );
         // A subfield with an empty value is valid, not junk.
         assert_eq!(
-            extract_field("245", b"10\x1fa", &mut notes),
+            extract_field("245", b"10\x1fa", Encoding::Utf8, &mut notes),
             Field::Data(DataField {
                 tag: "245".into(),
                 indicator1: '1',
@@ -230,7 +246,7 @@ mod tests {
         );
         // A delimiter without a code (at the very end) is junk.
         assert_eq!(
-            extract_field("245", b"10\x1f", &mut notes),
+            extract_field("245", b"10\x1f", Encoding::Utf8, &mut notes),
             Field::Data(DataField {
                 tag: "245".into(),
                 indicator1: '1',
@@ -245,7 +261,7 @@ mod tests {
     #[test]
     fn test_invalid_utf8_is_counted_and_lossily_decoded() {
         let mut notes = ExtractionNotes::default();
-        let field = extract_field("245", b"  \x1faCaf\xe9", &mut notes);
+        let field = extract_field("245", b"  \x1faCaf\xe9", Encoding::Utf8, &mut notes);
         match field {
             Field::Data(f) => {
                 assert_eq!(f.subfields[0].value, "Caf\u{FFFD}");
@@ -255,7 +271,7 @@ mod tests {
         assert_eq!(notes.invalid_utf8, 1);
         // Valid UTF-8 (é as two bytes) is not flagged.
         let mut notes = ExtractionNotes::default();
-        extract_field("245", b"  \x1faCaf\xc3\xa9", &mut notes);
+        extract_field("245", b"  \x1faCaf\xc3\xa9", Encoding::Utf8, &mut notes);
         assert_eq!(notes.invalid_utf8, 0);
     }
 }
