@@ -118,6 +118,10 @@ def main() -> None:
     for cid, name in SETS:
         const = "C" + format(cid, "02X")
         out.append(f"/// {name} (designation 0x{cid:02X}).")
+        # rustfmt is skipped: it would explode each one-line entry into
+        # five lines (one per field), quadrupling the file. The table is
+        # generated, so the generator's layout is canonical.
+        out.append("#[rustfmt::skip]")
         out.append(f"static {const}: &[Mapping] = &[")
         for byte, uni, combining in charsets.get(cid, []):
             if byte in STRUCTURAL_BYTES:
@@ -128,7 +132,7 @@ def main() -> None:
             )
         out.append("];")
         out.append("")
-    Path("src/marc/marc8_table.rs").write_text("\n".join(out) + "\n", encoding="utf-8")
+    Path("src/marc/marc8_table.rs").write_text("\n".join(out).rstrip("\n") + "\n", encoding="utf-8")
     total = sum(
         len([e for e in charsets.get(cid, []) if e[0] not in STRUCTURAL_BYTES])
         for cid, _ in SETS
