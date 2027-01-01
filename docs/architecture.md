@@ -211,6 +211,24 @@ host-agnostic; `pluginst.inf` costs nothing. DC users install manually.
 is also the MPL-2.0 provenance trail. Useful upstream fixes are
 cherry-picked after review, never merged wholesale.
 
+**D10 — Cache the file bytes and record index per viewer (1.1).** In 1.0
+every serve — each record navigation, each reload — re-read the whole file
+and re-indexed it: ~26 ms warm per navigation on the 100 MB benchmark
+corpus, ~800× the ~32 µs of a cached serve (measured in
+`examples/perf.rs`, stages 4 and 5). The cache belongs to one viewer
+instance, never a process-wide singleton: `viewer.rs` keeps one
+`cache::CachedFile` per window handle, holding the bytes and the
+`RecordIndex` (records are still parsed per serve — D2's laziness is
+unchanged). Invalidation: a cheap metadata check (write time + size, the
+watcher's stamp) on every serve, so the watcher's reload, Ctrl+R and
+external edits are re-read before anything is shown; closing the viewer or
+showing another file releases the entry; a file that cannot be read shows
+the error page, not stale content. Network files are not cached (the
+metadata check could stall the host — the same reason the watcher skips
+them) and neither are files above 512 MiB, so memory stays bounded; both
+simply keep the 1.0 read-per-serve behaviour. The memory cost is one copy
+of the shown file per open viewer.
+
 ## 8. Viewing pipeline (Phase 3+)
 
 ```
@@ -243,13 +261,15 @@ Detection is by extension, so the plugin will be opened on files that share
 
 ## 10. Performance measurement
 
-Three stages measured separately (per the development plan):
+Measured separately (per the development plan; numbers in the roadmap):
+file read; index build; parse + render of one record; the complete serve
+path (read + index + parse + render — what a navigation costs without the
+D10 cache); and the cached navigation. WebView2 init, page navigation and
+first paint are separate again: they only exist on the Windows host and
+are never implied by the parser-side numbers.
 
-1. file read; 2. index + parse + HTML generation; 3. WebView2 init + render.
-
-Expectation to verify: stage 3 dominates on first open (WebView2
-initialization), so parser micro-optimization is not where preview latency
-will be won. Measurements are recorded in Phase 4/5 with real fixtures.
+Expectation to verify: WebView2 dominates on first open, so parser
+micro-optimization is not where preview latency will be won.
 
 ## 11. Security posture (inherited from MDView)
 

@@ -86,6 +86,11 @@ thread_local! {
     /// record file — what the record bar navigates through. Updated on every
     /// serve, so it always matches the page (also after reload/watch).
     static CURRENT_RECORDS: RefCell<HashMap<isize, (usize, usize)>> = RefCell::new(HashMap::new());
+    /// Per viewer: the shown file's bytes and record index, kept between
+    /// serves (D10) so a navigation does not re-read and re-index the whole
+    /// file. Local files up to `cache::CACHE_MAX_BYTES` only; replaced
+    /// whenever the file's stamp differs (see `served_source`).
+    static CACHE: RefCell<HashMap<isize, Rc<crate::cache::CachedFile>>> = RefCell::new(HashMap::new());
     /// Per viewer: the documents shown, with their real paths (#46).
     static HISTORY: RefCell<HashMap<isize, crate::history::History>> = RefCell::new(HashMap::new());
     /// Per viewer: the right-click waiting for its menu (see `show_context_menu`).
@@ -272,6 +277,54 @@ fn record_param(url: &str) -> usize {
         .unwrap_or(0)
 }
 
+/// The bytes and record index to serve `file_path` from (D10): this
+/// viewer's cached copy when it is the same file and its stamp still
+/// matches, otherwise a fresh read that replaces the cache. Network files
+/// are never cached — the metadata check could stall the host, the same
+/// reason the watcher skips them — and neither are files above
+/// `cache::CACHE_MAX_BYTES`; both are simply read per serve, as before
+/// the cache existed. `Err(reason)` when the file cannot be read: the
+/// caller then shows the read-error page, never stale cached content.
+fn served_source(hwnd: HWND, file_path: &Path) -> Result<Rc<crate::cache::CachedFile>, String> {
+    let key = hwnd.0 as isize;
+    let network = crate::vpath::on_network(file_path, crate::vpath::drive_kind);
+    if !network {
+        // A cheap metadata check per serve catches any change since the
+        // last read (watcher reload, Ctrl+R, an external editor) before
+        // the cached copy is used.
+        let now = crate::watch::stamp(file_path);
+        let hit = CACHE.with(|c| {
+            c.borrow()
+                .get(&key)
+                .filter(|src| src.path() == file_path && src.stamp() == now)
+                .cloned()
+        });
+        if let Some(hit) = hit {
+            return Ok(hit);
+        }
+    }
+    // Miss (or a network file): read fresh and index. The stamp is taken
+    // after the read, so it is the version these bytes are; never taken
+    // for a network file (a check there could stall the host, and the
+    // cache is not used for it anyway).
+    let bytes = crate::files::read_bytes(file_path)?;
+    let stamp = if network {
+        None
+    } else {
+        crate::watch::stamp(file_path)
+    };
+    let source = Rc::new(crate::cache::CachedFile::from_bytes(
+        file_path, bytes, stamp,
+    ));
+    if crate::cache::cacheable(network, source.bytes().len()) {
+        CACHE.with(|c| c.borrow_mut().insert(key, source.clone()));
+    } else {
+        // Above the size cap (or network): nothing is held for this viewer.
+        CACHE.with(|c| c.borrow_mut().remove(&key));
+    }
+    Ok(source)
+}
+
 fn create_virtual_resource_response(
     hwnd: HWND,
     environment: &ICoreWebView2Environment,
@@ -289,11 +342,13 @@ fn create_virtual_resource_response(
             );
             (gate, vec![crate::html::templates::download_gate_bar()])
         } else {
-            match crate::files::read_bytes(file_path) {
-                Ok(bytes) => {
+            match served_source(hwnd, file_path) {
+                Ok(source) => {
                     // This version is the one shown: watch it for changes
                     // (#17). Not on a network location: a check there could
-                    // stall the host; Ctrl+R reloads it.
+                    // stall the host; Ctrl+R reloads it. The cached stamp is
+                    // the file's stamp as read, so the watcher starts from
+                    // exactly what is on the page.
                     WATCH.with(|w| {
                         let mut all = w.borrow_mut();
                         if crate::vpath::on_network(file_path, crate::vpath::drive_kind) {
@@ -301,27 +356,29 @@ fn create_virtual_resource_response(
                         } else {
                             all.insert(
                                 hwnd.0 as isize,
-                                crate::watch::Watch::new(file_path, crate::watch::stamp(file_path)),
+                                crate::watch::Watch::new(file_path, source.stamp()),
                             );
                         }
                     });
-                    // Index the file, parse the requested record (clamped:
-                    // the file may have changed since the URL was made) and
-                    // render it. Record navigation is the `?record=N` in the
-                    // page's URL; every serve re-reads and re-indexes, so
-                    // reload (Ctrl+R) and the file watch re-render current
-                    // content at the same position.
-                    let index = crate::marc::RecordIndex::build(&bytes);
+                    // Parse the requested record (clamped: the file may have
+                    // changed since the URL was made) and render it. Record
+                    // navigation is the `?record=N` in the page's URL; the
+                    // bytes and index come from the viewer's cache, and
+                    // reload (Ctrl+R) and the file watch re-serve current
+                    // content at the same position (a changed stamp is
+                    // re-read first, see `served_source`).
+                    let bytes = source.bytes();
+                    let index = source.index();
                     let path_text = file_path.display().to_string();
                     let page = if !index.recognized() {
                         CURRENT_RECORDS.with(|r| r.borrow_mut().insert(hwnd.0 as isize, (0, 0)));
-                        crate::html::render::not_marc_page(&path_text, &bytes)
+                        crate::html::render::not_marc_page(&path_text, bytes)
                     } else {
                         let count = index.len();
                         let number = record.min(count.saturating_sub(1));
                         CURRENT_RECORDS
                             .with(|r| r.borrow_mut().insert(hwnd.0 as isize, (number, count)));
-                        match index.parse_at(&bytes, number) {
+                        match index.parse_at(bytes, number) {
                             Ok(record) => {
                                 let walk_warnings: Vec<crate::marc::ParseWarning> = index
                                     .warnings
@@ -339,7 +396,7 @@ fn create_virtual_resource_response(
                                 )
                             }
                             Err(e) => crate::html::render::parse_error_page(
-                                &path_text, &e, &bytes, number, count,
+                                &path_text, &e, bytes, number, count,
                             ),
                         }
                     };
@@ -990,6 +1047,7 @@ fn cleanup_viewer_state(hwnd: HWND) {
     PANEL_OPEN.with(|p| p.borrow_mut().remove(&key));
     PENDING_MENU.with(|m| m.borrow_mut().remove(&key));
     CURRENT_RECORDS.with(|r| r.borrow_mut().remove(&key));
+    CACHE.with(|c| c.borrow_mut().remove(&key));
 }
 
 fn unregister_window_class_if_unused() {
@@ -1227,8 +1285,8 @@ fn open_help(hwnd: HWND) {
 /// current multi-record file by navigating to `?record=N`. The position
 /// (number, count) was recorded when the page was served; the ends are
 /// guarded here and again by the disabled buttons on the page. Every
-/// navigation is a fresh serve, so the file is re-read and re-indexed —
-/// a file that changed under the viewer simply shows current content.
+/// navigation is a serve through the viewer's cache (D10): the same file
+/// version unless the file's stamp changed, in which case it is re-read.
 fn navigate_record(hwnd: HWND, direction: &str) {
     let key = hwnd.0 as isize;
     let Some((current, count)) = CURRENT_RECORDS.with(|r| r.borrow().get(&key).copied()) else {

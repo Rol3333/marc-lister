@@ -51,8 +51,6 @@ mod viewer;
 #[cfg(windows)]
 mod vpath;
 #[cfg(windows)]
-mod watch;
-#[cfg(windows)]
 mod zone;
 
 // -- File, link and configuration handling (Windows only) --------------
@@ -68,6 +66,15 @@ mod shortcuts;
 // -- Platform-independent MARC parser (Phase 2) and renderer -----------
 pub mod html;
 pub mod marc;
+
+// -- Host-side, platform-independent (unit-tested on Linux) ------------
+// The serve cache (D10) and the file watcher are pure std logic; keeping
+// them ungated means their rules run in the Linux CI, not only in the
+// Windows release job.
+#[allow(dead_code)] // the cache is used by the Windows host only
+mod cache;
+#[allow(dead_code)] // the watcher is used by the Windows host only
+mod watch;
 
 #[cfg(windows)]
 use std::ffi::{CStr, c_char, c_int};
