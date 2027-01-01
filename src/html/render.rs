@@ -33,10 +33,7 @@ pub struct RenderOptions {
 
 impl Default for RenderOptions {
     fn default() -> Self {
-        RenderOptions {
-            show_raw_view: true,
-            field_descriptions: true,
-        }
+        RenderOptions { show_raw_view: true, field_descriptions: true }
     }
 }
 
@@ -59,6 +56,7 @@ td.marc-data {{ word-break: break-word; }}
 .marc-inds {{ font-family: {mono}; font-size: 0.85em; border: 1px solid var(--marc-lister-border); border-radius: 4px; padding: 0 4px; margin-right: 6px; opacity: 0.8; }}
 .marc-subfield {{ white-space: pre-wrap; }}
 .marc-code {{ font-family: {mono}; font-size: 0.85em; font-weight: 600; color: var(--marc-lister-link); }}
+.marc-sf-desc {{ font-size: 0.8em; opacity: 0.55; margin-right: 4px; }}
 .marc-control-data {{ font-family: {mono}; font-size: 0.9em; }}
 ul.marc-008 {{ margin: 6px 0 0; padding: 0; font-size: 0.85em; list-style: none; }}
 .marc-008 li {{ display: inline-block; margin: 2px 10px 2px 0; }}
@@ -171,15 +169,180 @@ pub fn tag_description(tag: &str) -> Option<&'static str> {
     })
 }
 
+/// A short, field-specific label for a subfield code, from the MARC 21
+/// field definitions. Subfield codes are contextual — `$a` is a personal
+/// name in 100, a title in 245 and a topical term in 650 — so the tag is
+/// part of the key, and a code alone is never given a meaning. None for
+/// combinations that are not carried here: those render the bare code
+/// (never a guessed label). Curated, not exhaustive.
+pub fn subfield_description(tag: &str, code: char) -> Option<&'static str> {
+    Some(match (tag, code) {
+        ("010", 'a') => "LC control number",
+        ("010", 'z') => "Canceled/invalid LC control number",
+        ("020", 'a') => "International Standard Book Number",
+        ("020", 'q') => "Qualifying information",
+        ("020", 'z') => "Canceled/invalid ISBN",
+        ("022", 'a') => "International Standard Serial Number",
+        ("022", 'z') => "Canceled/invalid ISSN",
+        ("024", 'a') => "Standard number",
+        ("024", '2') => "Source of number",
+        ("035", 'a') => "System control number",
+        ("040", 'a') => "Original cataloging agency",
+        ("040", 'b') => "Language of cataloging",
+        ("040", 'd') => "Modifying agency",
+        ("040", 'e') => "Description conventions",
+        ("041", 'a') => "Language code",
+        ("050", 'a') => "Classification number",
+        ("050", 'b') => "Item number",
+        ("082", 'a') => "Dewey Decimal Classification number",
+        ("082", '2') => "Edition number",
+        ("100", 'a') => "Personal name",
+        ("100", 'b') => "Numeration",
+        ("100", 'c') => "Titles and words associated with a name",
+        ("100", 'd') => "Dates associated with a name",
+        ("100", 'e') => "Relator term",
+        ("100", 'q') => "Fuller form of name",
+        ("100", '0') => "Authority record control number or standard number",
+        ("110", 'a') => "Corporate name",
+        ("110", 'b') => "Subordinate unit",
+        ("110", 'e') => "Relator term",
+        ("111", 'a') => "Meeting name",
+        ("130", 'a') => "Uniform title",
+        ("240", 'a') => "Uniform title",
+        ("245", 'a') => "Title proper",
+        ("245", 'b') => "Remainder of title",
+        ("245", 'c') => "Statement of responsibility",
+        ("245", 'f') => "Inclusive dates",
+        ("245", 'g') => "Bulk dates",
+        ("245", 'h') => "Medium",
+        ("245", 'k') => "Form",
+        ("245", 'n') => "Number of part/section",
+        ("245", 'p') => "Name of part/section",
+        ("245", 's') => "Version",
+        ("246", 'a') => "Title proper/short title",
+        ("246", 'b') => "Remainder of title",
+        ("246", 'i') => "Display text",
+        ("246", 'n') => "Number of part/section",
+        ("246", 'p') => "Name of part/section",
+        ("250", 'a') => "Edition statement",
+        ("250", 'b') => "Remainder of edition statement",
+        ("260", 'a') => "Place of publication, distribution, etc.",
+        ("260", 'b') => "Name of publisher, distributor, etc.",
+        ("260", 'c') => "Date of publication, distribution, etc.",
+        ("260", 'e') => "Place of manufacture",
+        ("260", 'f') => "Manufacturer",
+        ("260", 'g') => "Date of manufacture",
+        ("264", 'a') => "Place of production, publication, distribution, manufacture",
+        ("264", 'b') => "Name of producer, publisher, distributor, manufacturer",
+        ("264", 'c') => "Date of production, publication, distribution, manufacture",
+        ("264", '3') => "Materials specified",
+        ("300", 'a') => "Extent",
+        ("300", 'b') => "Other physical details",
+        ("300", 'c') => "Dimensions",
+        ("300", 'e') => "Accompanying material",
+        ("336", 'a') => "Type of content",
+        ("336", 'b') => "Content type code",
+        ("336", '2') => "Source of content type",
+        ("337", 'a') => "Type of medium",
+        ("337", 'b') => "Media type code",
+        ("337", '2') => "Source of media type",
+        ("338", 'a') => "Type of carrier",
+        ("338", 'b') => "Carrier type code",
+        ("338", '2') => "Source of carrier type",
+        ("490", 'a') => "Series statement",
+        ("490", 'v') => "Volume/sequential designation",
+        ("490", 'x') => "ISSN of series",
+        ("500", 'a') => "General note",
+        ("504", 'a') => "Bibliography note",
+        ("504", 'b') => "Number of references",
+        ("505", 'a') => "Formatted contents note",
+        ("505", 'g') => "Miscellaneous information",
+        ("505", 'r') => "Statement of responsibility",
+        ("505", 't') => "Title",
+        ("520", 'a') => "Summary",
+        ("520", 'c') => "Assigning source",
+        ("546", 'a') => "Language note",
+        ("586", 'a') => "Awards note",
+        ("600", 'a') => "Personal name",
+        ("600", 'd') => "Dates associated with a name",
+        ("600", 'q') => "Fuller form of name",
+        ("600", 't') => "Title of a work",
+        ("600", 'v') => "Form subdivision",
+        ("600", 'x') => "General subdivision",
+        ("600", 'y') => "Chronological subdivision",
+        ("600", 'z') => "Geographic subdivision",
+        ("610", 'a') => "Corporate name",
+        ("610", 'v') => "Form subdivision",
+        ("610", 'x') => "General subdivision",
+        ("610", 'y') => "Chronological subdivision",
+        ("610", 'z') => "Geographic subdivision",
+        ("611", 'a') => "Meeting name",
+        ("611", 'v') => "Form subdivision",
+        ("611", 'x') => "General subdivision",
+        ("611", 'y') => "Chronological subdivision",
+        ("611", 'z') => "Geographic subdivision",
+        ("630", 'a') => "Uniform title",
+        ("630", 'v') => "Form subdivision",
+        ("630", 'x') => "General subdivision",
+        ("630", 'y') => "Chronological subdivision",
+        ("630", 'z') => "Geographic subdivision",
+        ("650", 'a') => "Topical term or geographic name entry element",
+        ("650", 'v') => "Form subdivision",
+        ("650", 'x') => "General subdivision",
+        ("650", 'y') => "Chronological subdivision",
+        ("650", 'z') => "Geographic subdivision",
+        ("650", '2') => "Source of heading or term",
+        ("651", 'a') => "Geographic name",
+        ("651", 'v') => "Form subdivision",
+        ("651", 'x') => "General subdivision",
+        ("651", 'y') => "Chronological subdivision",
+        ("651", 'z') => "Geographic subdivision",
+        ("655", 'a') => "Genre/form term",
+        ("655", 'v') => "Form subdivision",
+        ("655", 'x') => "General subdivision",
+        ("655", 'y') => "Chronological subdivision",
+        ("655", 'z') => "Geographic subdivision",
+        ("655", '2') => "Source of term",
+        ("700", 'a') => "Personal name",
+        ("700", 'b') => "Numeration",
+        ("700", 'c') => "Titles and words associated with a name",
+        ("700", 'd') => "Dates associated with a name",
+        ("700", 'e') => "Relator term",
+        ("700", 'q') => "Fuller form of name",
+        ("700", 't') => "Title of a work",
+        ("710", 'a') => "Corporate name",
+        ("710", 'b') => "Subordinate unit",
+        ("710", 'e') => "Relator term",
+        ("720", 'a') => "Name",
+        ("720", 'e') => "Relator term",
+        ("730", 'a') => "Uniform title",
+        ("776", 'a') => "Title",
+        ("776", 'i') => "Display text",
+        ("776", 'w') => "Record control number",
+        ("776", 'x') => "ISSN",
+        ("776", 'z') => "ISBN",
+        ("800", 'a') => "Personal name",
+        ("800", 't') => "Title of a series",
+        ("800", 'v') => "Volume/sequential designation",
+        ("810", 'a') => "Corporate name",
+        ("810", 't') => "Title of a series",
+        ("810", 'v') => "Volume/sequential designation",
+        ("830", 'a') => "Uniform title",
+        ("830", 'v') => "Volume/sequential designation",
+        ("856", 'u') => "Uniform Resource Identifier",
+        ("856", 'y') => "Link text",
+        ("856", 'z') => "Public note",
+        ("856", '3') => "Materials specified",
+        _ => return None,
+    })
+}
+
 /// A few labelled slices of the 008, enough to make it readable. The whole
 /// raw 008 is always shown next to them.
 fn marc008_labels(data: &str) -> Vec<(&'static str, String)> {
     let chars: Vec<char> = data.chars().collect();
     let slice = |from: usize, to: usize| -> String {
-        chars
-            .get(from..to)
-            .map(|s| s.iter().collect())
-            .unwrap_or_default()
+        chars.get(from..to).map(|s| s.iter().collect()).unwrap_or_default()
     };
     let mut labels = Vec::new();
     if !slice(0, 6).is_empty() {
@@ -215,10 +378,7 @@ fn marc008_labels(data: &str) -> Vec<(&'static str, String)> {
 
 /// The record's title line: 245$a (+ $b when present), or a fallback.
 fn title_line(record: &MarcRecord) -> String {
-    let title = record
-        .subfield_values("245", 'a')
-        .first()
-        .map(|s| s.to_string());
+    let title = record.subfield_values("245", 'a').first().map(|s| s.to_string());
     match title {
         Some(title) => match record.subfield_values("245", 'b').first() {
             Some(subtitle) => format!("{} {}", title, subtitle),
@@ -307,9 +467,24 @@ pub fn render_record(record: &MarcRecord, options: &RenderOptions) -> String {
                     html_text(&data.indicator2.to_string())
                 ));
                 for subfield in &data.subfields {
+                    // A known (tag, code) pair gets its MARC 21 label as a
+                    // muted inline note (and as the code's tooltip); the
+                    // code and the value stay exactly as parsed.
+                    let description = subfield_description(&data.tag, subfield.code);
+                    let label = description.map(|d| {
+                        format!(
+                            " <span class=\"marc-sf-desc\">{}</span>",
+                            html_text(d)
+                        )
+                    });
+                    let title = description
+                        .map(|d| format!(" title=\"{}\"", html_text(d)))
+                        .unwrap_or_default();
                     body.push_str(&format!(
-                        "<span class=\"marc-subfield\"><span class=\"marc-code\">${}</span> {}</span>",
+                        "<span class=\"marc-subfield\"><span class=\"marc-code\"{}>${}</span>{} {}</span>",
+                        title,
                         html_text(&subfield.code.to_string()),
+                        label.unwrap_or_default(),
                         html_text(&subfield.value)
                     ));
                 }
@@ -336,11 +511,7 @@ pub fn record_nav_html(record_number: usize, record_count: usize) -> String {
         return String::new();
     }
     let prev = if record_number == 0 { " disabled" } else { "" };
-    let next = if record_number + 1 >= record_count {
-        " disabled"
-    } else {
-        ""
-    };
+    let next = if record_number + 1 >= record_count { " disabled" } else { "" };
     format!(
         "<span id=\"marc-lister-recnav\" data-count=\"{record_count}\" \
          title=\"Record navigation: Shift+N / Shift+P\">\
@@ -399,7 +570,9 @@ pub fn record_page(
     }
     // Records the walk could not reach: the file ends early for the reader.
     if !file_errors.is_empty() {
-        body.push_str("<div class=\"marc-notice\"><strong>Reading stopped early:</strong><ul>");
+        body.push_str(
+            "<div class=\"marc-notice\"><strong>Reading stopped early:</strong><ul>",
+        );
         for (record, error) in file_errors {
             body.push_str(&format!(
                 "<li>record {}: {}</li>",
@@ -458,9 +631,7 @@ fn raw_view(record: &MarcRecord) -> String {
             for chunk in dir.chunks(entry_length) {
                 let tag = String::from_utf8_lossy(&chunk[..3]).into_owned();
                 let readable = |digits: &[u8]| {
-                    std::str::from_utf8(digits)
-                        .ok()
-                        .and_then(|s| s.parse::<usize>().ok())
+                    std::str::from_utf8(digits).ok().and_then(|s| s.parse::<usize>().ok())
                 };
                 let (length, start) = (
                     readable(&chunk[3..3 + len_digits]),
@@ -468,15 +639,9 @@ fn raw_view(record: &MarcRecord) -> String {
                 );
                 match (length, start) {
                     (Some(l), Some(s))
-                        if l > 0
-                            && s + l <= data.len()
-                            && data[s + l - 1] == crate::marc::FIELD_TERMINATOR =>
+                        if l > 0 && s + l <= data.len() && data[s + l - 1] == crate::marc::FIELD_TERMINATOR =>
                     {
-                        lines.push(format!(
-                            "{}  {}",
-                            tag,
-                            raw_bytes_to_text(&data[s..s + l - 1])
-                        ));
+                        lines.push(format!("{}  {}", tag, raw_bytes_to_text(&data[s..s + l - 1])));
                     }
                     _ => {
                         walked = false;
@@ -564,9 +729,8 @@ mod tests {
                 field.extend_from_slice(value.as_bytes());
             }
             field.push(crate::marc::FIELD_TERMINATOR);
-            directory.extend_from_slice(
-                format!("{}{:04}{:05}", tag, field.len(), data.len()).as_bytes(),
-            );
+            directory
+                .extend_from_slice(format!("{}{:04}{:05}", tag, field.len(), data.len()).as_bytes());
             data.extend_from_slice(&field);
         }
         let base = LEADER_LEN + directory.len() + 1;
@@ -595,10 +759,7 @@ mod tests {
         // Descriptions can be turned off.
         let page = render_record(
             &record(&[("245", "A Title")]),
-            &RenderOptions {
-                show_raw_view: true,
-                field_descriptions: false,
-            },
+            &RenderOptions { show_raw_view: true, field_descriptions: false },
         );
         assert!(!page.contains("Title statement"), "{page}");
     }
@@ -607,14 +768,127 @@ mod tests {
     fn test_indicators_and_subfield_codes() {
         let rec = record(&[("245", "A Title")]);
         let page = render_record(&rec, &RenderOptions::default());
+        assert!(page.contains("<span class=\"marc-inds\" title=\"indicators\">10</span>"), "{page}");
         assert!(
-            page.contains("<span class=\"marc-inds\" title=\"indicators\">10</span>"),
+            page.contains(
+                "<span class=\"marc-code\" title=\"Title proper\">$a</span> \
+                 <span class=\"marc-sf-desc\">Title proper</span> A Title"
+            ),
             "{page}"
         );
-        assert!(
-            page.contains("<span class=\"marc-code\">$a</span> A Title"),
+    }
+
+    /// Like `record`, but each data field is given its subfields
+    /// explicitly: (tag, &[(code, value), ...]).
+    fn record_subfields(fields: &[(&str, &[(&str, &str)])]) -> MarcRecord {
+        let mut directory = Vec::new();
+        let mut data = Vec::new();
+        for &(tag, subfields) in fields {
+            let mut field = Vec::new();
+            if tag.starts_with("00") {
+                field.extend_from_slice(subfields[0].1.as_bytes());
+            } else {
+                field.extend_from_slice(b"10");
+                for (code, value) in subfields {
+                    field.push(crate::marc::SUBFIELD_DELIMITER);
+                    field.push(code.as_bytes()[0]);
+                    field.extend_from_slice(value.as_bytes());
+                }
+            }
+            field.push(crate::marc::FIELD_TERMINATOR);
+            directory
+                .extend_from_slice(format!("{}{:04}{:05}", tag, field.len(), data.len()).as_bytes());
+            data.extend_from_slice(&field);
+        }
+        let base = LEADER_LEN + directory.len() + 1;
+        let total = base + data.len() + 1;
+        let leader = format!("{total:05}nam a22{base:05}   4500");
+        let mut bytes = leader.into_bytes();
+        bytes.extend(directory);
+        bytes.push(crate::marc::FIELD_TERMINATOR);
+        bytes.extend(data);
+        bytes.push(crate::marc::RECORD_TERMINATOR);
+        MarcRecord::parse(&bytes).unwrap()
+    }
+
+    #[test]
+    fn test_subfield_descriptions_are_field_specific() {
+        // The same code means different things in different fields: the
+        // tag is part of the lookup key.
+        assert_eq!(subfield_description("100", 'a'), Some("Personal name"));
+        assert_eq!(subfield_description("245", 'a'), Some("Title proper"));
+        assert_eq!(subfield_description("650", 'a'), Some("Topical term or geographic name entry element"));
+        assert_eq!(subfield_description("020", 'a'), Some("International Standard Book Number"));
+        // And the same field reads its codes differently.
+        assert_eq!(subfield_description("245", 'b'), Some("Remainder of title"));
+        assert_eq!(subfield_description("245", 'c'), Some("Statement of responsibility"));
+    }
+
+    #[test]
+    fn test_unknown_subfields_have_no_description() {
+        // Not carried: no label, rather than a guess.
+        assert_eq!(subfield_description("245", '9'), None);
+        assert_eq!(subfield_description("999", 'a'), None);
+        assert_eq!(subfield_description("650", 'q'), None);
+    }
+
+    #[test]
+    fn test_subfield_descriptions_are_rendered_with_code_and_value() {
+        let rec = record_subfields(&[(
+            "245",
+            &[("a", "A Title :"), ("c", "by Someone.")],
+        )]);
+        let page = render_record(&rec, &RenderOptions::default());
+        // The code, its label and the value are all there, in order.
+        let a = page.find("<span class=\"marc-code\" title=\"Title proper\">$a</span>").expect("$a with tooltip");
+        let label = page.find("<span class=\"marc-sf-desc\">Title proper</span>").expect("the label");
+        let value = page.find("A Title :").expect("the value");
+        let c = page.find("$c").expect("$c");
+        assert!(a < label && label < value && value < c, "{page}");
+        assert!(page.contains("Statement of responsibility"), "{page}");
+    }
+
+    #[test]
+    fn test_unknown_subfields_render_the_bare_code() {
+        let rec = record_subfields(&[("999", &[("a", "Local data")])]);
+        let page = render_record(&rec, &RenderOptions::default());
+        assert!(page.contains("<span class=\"marc-code\">$a</span> Local data"), "{page}");
+        assert!(!page.contains("marc-sf-desc"), "{page}");
+    }
+
+    #[test]
+    fn test_repeated_subfields_each_get_their_label_in_order() {
+        let rec = record_subfields(&[(
+            "650",
+            &[("a", "Insects"), ("x", "Evolution"), ("a", "Fossils")],
+        )]);
+        let page = render_record(&rec, &RenderOptions::default());
+        // Each repetition is labelled, and the values keep source order.
+        let first = page.find("Insects").expect("first $a");
+        let general = page.find("General subdivision").expect("$x label");
+        let evolution = page.find("Evolution").expect("$x value");
+        let second = page.find("Fossils").expect("second $a");
+        assert!(first < general && general < evolution && evolution < second, "{page}");
+        // Two visible $a labels: one per repetition (the tooltip is not
+        // counted).
+        assert_eq!(
+            page.matches("<span class=\"marc-sf-desc\">Topical term or geographic name entry element</span>").count(),
+            2,
             "{page}"
         );
+    }
+
+    #[test]
+    fn test_descriptions_do_not_change_the_raw_view() {
+        // The raw section shows the record as stored: no labels there.
+        let rec = record_subfields(&[("245", &[("a", "A Title")])]);
+        let page = render_record(&rec, &RenderOptions::default());
+        let raw_at = page.find("marc-raw").expect("raw section");
+        let label_at = page.find("marc-sf-desc").expect("labelled subfield");
+        assert!(raw_at > label_at, "the raw section comes after the fields");
+        let raw = &page[raw_at..];
+        assert!(!raw.contains("marc-sf-desc"), "{page}");
+        assert!(!raw.contains("Title proper"), "{page}");
     }
 
     #[test]
@@ -670,11 +944,7 @@ mod tests {
         bytes.push(crate::marc::RECORD_TERMINATOR);
         let rec = MarcRecord::parse(&bytes).unwrap();
         assert_eq!(rec.leader.encoding(), Encoding::Marc8);
-        assert!(
-            rec.warnings.is_empty(),
-            "MARC-8 does not warn: {:?}",
-            rec.warnings
-        );
+        assert!(rec.warnings.is_empty(), "MARC-8 does not warn: {:?}", rec.warnings);
         let page = render_record(&rec, &RenderOptions::default());
         assert!(page.contains("MARC-8 record"), "{page}");
         assert!(page.contains("Converted to Unicode"), "{page}");
@@ -703,10 +973,7 @@ mod tests {
         // Raw view can be turned off.
         let page = render_record(
             &rec,
-            &RenderOptions {
-                show_raw_view: false,
-                field_descriptions: true,
-            },
+            &RenderOptions { show_raw_view: false, field_descriptions: true },
         );
         assert!(!page.contains("marc-raw"), "{page}");
     }
@@ -715,10 +982,7 @@ mod tests {
     fn test_record_page_header() {
         let rec = record(&[("001", "1"), ("245", "A Title :")]);
         let page = record_page(&rec, 0, 1, &[], &[], &RenderOptions::default());
-        assert!(
-            page.contains("<h1 class=\"marc-title\">A Title :</h1>"),
-            "{page}"
-        );
+        assert!(page.contains("<h1 class=\"marc-title\">A Title :</h1>"), "{page}");
         assert!(page.contains("2 fields"), "{page}");
         assert!(page.contains("UTF-8 encoding"), "{page}");
         assert!(!page.contains("Record 1 of"), "{page}");
@@ -726,10 +990,7 @@ mod tests {
         // A multi-record file shows the navigation bar.
         let page = record_page(&rec, 2, 120, &[], &[], &RenderOptions::default());
         assert!(page.contains("Record 3 of 120"), "{page}");
-        assert!(
-            page.contains("id=\"marc-lister-recnav\" data-count=\"120\""),
-            "{page}"
-        );
+        assert!(page.contains("id=\"marc-lister-recnav\" data-count=\"120\""), "{page}");
         assert!(page.contains("data-direction=\"prev\""), "{page}");
         assert!(page.contains("data-direction=\"next\""), "{page}");
         assert!(page.contains("Shift+N / Shift+P"), "{page}");
@@ -780,10 +1041,7 @@ mod tests {
         assert!(page.contains("truncated record at byte 42"), "{page}");
         assert!(page.contains("Raw content (text fallback)"), "{page}");
         assert!(page.contains("garbage without terminators"), "{page}");
-        assert!(
-            page.contains(" open>"),
-            "the fallback starts expanded: {page}"
-        );
+        assert!(page.contains(" open>"), "the fallback starts expanded: {page}");
     }
 
     /// A real record renders with its title, descriptions and raw view.
@@ -799,10 +1057,7 @@ mod tests {
         assert!(page.contains("Title statement"), "{page}");
         assert!(page.contains("Language:</span> eng"), "{page}");
         assert!(page.contains("18 fields"), "{page}");
-        assert!(
-            page.contains("245  10 $aEvolution of the insects /"),
-            "{page}"
-        );
+        assert!(page.contains("245  10 $aEvolution of the insects /"), "{page}");
         assert!(!page.contains("Repaired"), "{page}");
     }
 
@@ -828,10 +1083,7 @@ mod tests {
                 tag: "245".into(),
                 indicator1: '1',
                 indicator2: '0',
-                subfields: vec![Subfield {
-                    code: 'a',
-                    value: String::new(),
-                }],
+                subfields: vec![Subfield { code: 'a', value: String::new() }],
             })],
             warnings: Vec::new(),
         };
@@ -840,10 +1092,7 @@ mod tests {
         assert!(page.contains("title=\"indicators\">10</span>"), "{page}");
         assert!(page.contains("$a</span> "), "{page}");
         // And with no 245 at all, the page header falls back.
-        let no_245 = MarcRecord {
-            fields: Vec::new(),
-            ..rec
-        };
+        let no_245 = MarcRecord { fields: Vec::new(), ..rec };
         let page = record_page(&no_245, 0, 1, &[], &[], &RenderOptions::default());
         assert!(page.contains("MARC21 record</h1>"), "{page}");
     }
@@ -864,10 +1113,7 @@ mod tests {
 
         // Middle: both enabled.
         let page = record_page(&rec, 1, 3, &[], &[], &RenderOptions::default());
-        assert!(
-            page.contains("data-direction=\"prev\">&#8249; Previous"),
-            "{page}"
-        );
+        assert!(page.contains("data-direction=\"prev\">&#8249; Previous"), "{page}");
         assert!(page.contains("data-direction=\"next\">Next"), "{page}");
 
         // Last: next disabled.

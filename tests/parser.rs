@@ -257,6 +257,38 @@ fn real_world_records_parse_cleanly_and_round_trip() {
 }
 
 #[test]
+fn real_world_record_renders_with_subfield_labels() {
+    // The renderer fixture: the LoC record's 245 with its subfields must
+    // show code, MARC 21 label and value together (the label is part of
+    // the formatted view only — the raw section is untouched).
+    let bytes = fixture("evolution-of-insects-loc-185739055.mrc");
+    let record = MarcRecord::parse(&bytes).unwrap();
+    let page = marc_lister_wlx::html::render::record_page(
+        &record,
+        0,
+        1,
+        &[],
+        &[],
+        &marc_lister_wlx::html::render::RenderOptions::default(),
+    );
+    // Each label sits directly in front of its value (the title also
+    // appears in the page heading, so adjacency is what is checked).
+    assert!(
+        page.contains("\">Title proper</span> Evolution of the insects /"),
+        "{page}"
+    );
+    assert!(
+        page.contains(
+            "\">Statement of responsibility</span> David Grimaldi, Michael S. Engel."
+        ),
+        "{page}"
+    );
+    // Codes stay visible next to their labels.
+    assert!(page.contains("$a"), "{page}");
+    assert!(page.contains("$c"), "{page}");
+}
+
+#[test]
 fn real_world_records_describe_the_same_book() {
     for name in REAL_WORLD {
         let record = MarcRecord::parse(&fixture(name)).unwrap();
