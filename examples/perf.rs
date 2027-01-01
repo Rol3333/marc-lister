@@ -183,8 +183,6 @@ fn main() {
         total_html as f64 / 1024.0 / 1024.0
     );
 
-    let _ = std::fs::remove_file(&path);
-
     // 4. The complete serve path the viewer runs on EVERY navigation today
     //    (viewer.rs `create_virtual_resource_response`): read the whole
     //    file, index it, parse the requested record, render it. First run
@@ -239,4 +237,6 @@ fn main() {
         "5. cached navigation:   {:>10.1?}  per navigation  (metadata check + parse + render; read + index paid once per open)",
         cached_avg
     );
+
+    let _ = std::fs::remove_file(&path);
 }

@@ -229,22 +229,30 @@ in-Lister verification happens on Windows with the next build.
 ### Performance (architecture §10)
 
 `cargo run --release --example perf` — synthetic 100 MB corpus, 185,522
-records (~565 B each), measured on the development sandbox (a shared
-Linux VM; absolute numbers will be faster on the reference Windows
-machine, the ratios are what matter):
+records (~565 B each), release build, measured on the development
+sandbox (a shared Linux VM; the file is in the OS cache after the first
+read; absolute numbers will be faster on the reference Windows machine,
+the ratios are what matter):
 
 | Stage | Cost | Notes |
 |---|---|---|
-| 1. `fs::read` | 92 ms (~1.1 GB/s) | the disk read; not under our control |
-| 2. `RecordIndex::build` | 15 ms (~6.5 GB/s) | what **every open** costs before any record is parsed |
-| 3. parse + render 1 record | 60 µs | what **record navigation** costs (parse 15 µs, render 45 µs, ~7 kB page) |
+| 1. `fs::read` | 23–94 ms | the disk read (warm vs first read); not under our control |
+| 2. `RecordIndex::build` | 12–14 ms (~8 GB/s) | the pass-1 leader walk, what **opening** the file costs |
+| 3. parse + render 1 record | ~60 µs | **parse/render only**, NOT the complete navigation (parse ~18 µs, render ~45 µs, ~7 kB page) |
+| 4. complete serve path (1.0, per navigation) | ~26 ms warm | read + index + parse + render — what 1.0 pays on **every** record navigation and reload |
+| 5. cached navigation | ~32 µs | metadata check + parse + render, with read + index paid once per open |
 | upper bound: parse + render all | 5.9 s | never done by the viewer (one record per serve) |
 
-Reading the table: opening a 100 MB / 185k-record file costs ~110 ms,
-and every Shift+N / Shift+P adds ~60 µs — navigation is effectively
-instant next to WebView2's own page swap. WebView2 initialisation and
-first-paint (the stages the viewer adds on top) are not measurable in
-this harness; if preview latency ever matters, measure them there before
+Reading the table: in 1.0 every Shift+N / Shift+P re-reads and re-indexes
+the whole file (~26 ms warm on this machine for 100 MB — more on a cold
+cache or slower disk), which stage 3 alone never showed. A per-viewer
+cache of the file bytes and record index (stage 5) cuts that to ~32 µs:
+roughly 800× less, and it removes a full-file allocation per navigation.
+The cache decision and its rules are recorded with the cache change.
+
+Not measured here — and never implied by these numbers: WebView2
+initialisation, page navigation and first paint. Those only exist on the
+Windows host; if preview latency ever matters, measure them there before
 touching the parser.
 
 ## Risk register
