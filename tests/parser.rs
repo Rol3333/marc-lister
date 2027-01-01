@@ -275,15 +275,17 @@ fn real_world_record_renders_with_subfield_labels() {
     // appears in the page heading, so adjacency is what is checked).
     assert!(
         page.contains(
-            "<span class=\"marc-sf-desc\">Title proper \u{2014}</span>\
-             <span class=\"marc-sf-value\">Evolution of the insects /</span>"
+            "<div class=\"marc-subfield-content\">\
+             <span class=\"marc-sf-desc\">Title proper</span>\
+             <span class=\"marc-sf-value\">Evolution of the insects /</span></div>"
         ),
         "{page}"
     );
     assert!(
         page.contains(
-            "<span class=\"marc-sf-desc\">Statement of responsibility \u{2014}</span>\
-             <span class=\"marc-sf-value\">David Grimaldi, Michael S. Engel.</span>"
+            "<div class=\"marc-subfield-content\">\
+             <span class=\"marc-sf-desc\">Statement of responsibility</span>\
+             <span class=\"marc-sf-value\">David Grimaldi, Michael S. Engel.</span></div>"
         ),
         "{page}"
     );
