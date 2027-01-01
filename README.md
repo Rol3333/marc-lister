@@ -5,7 +5,8 @@ A Double Commander / Total Commander Lister (WLX) plugin that displays
 rendered as readable HTML inside the viewer (F3) window.
 
 > **Status: 1.0.** Formatted MARC records (field descriptions, indicators,
-> subfields, labelled 008, collapsible raw view, light/dark themes), MARC-8
+> subfields, labelled 008, collapsible raw views — readable and
+> byte-accurate hex — light/dark themes), MARC-8
 > conversion, multi-record navigation (Shift+N / Shift+P, record bar), and
 > repair notices. See [docs/development-roadmap.md](docs/development-roadmap.md).
 
@@ -73,7 +74,7 @@ to `%TEMP%\marc-lister-debug.log`.
   Greek, Hebrew, Arabic, Cyrillic). Converted diacritics are shown in
   decomposed form (base + combining mark). **East Asian (EACC/CJK) content
   is not converted** — it shows as replacement characters with a notice;
-  the raw view always shows the original bytes.
+  the byte view shows the original bytes exactly.
 * **Not supported:** MARCXML, MARC text format, edited records (the viewer
   is read-only).
 * Lenient parsing: records with wrong leader lengths or drifted directory

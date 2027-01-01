@@ -278,9 +278,7 @@ fn real_world_record_renders_with_subfield_labels() {
         "{page}"
     );
     assert!(
-        page.contains(
-            "\">Statement of responsibility</span> David Grimaldi, Michael S. Engel."
-        ),
+        page.contains("\">Statement of responsibility</span> David Grimaldi, Michael S. Engel."),
         "{page}"
     );
     // Codes stay visible next to their labels.

@@ -3,9 +3,11 @@
 //! [`render_record`] turns one parsed record into the formatted view: a
 //! field table with clearly visible tags, field descriptions where known,
 //! indicators displayed separately, subfield codes distinguished from
-//! values, a labelled breakdown of 008, a collapsible raw view built from
-//! the record's original bytes (never reconstructed from parsed values),
-//! and notices for MARC-8 records and for repairs the parser made.
+//! values, a labelled breakdown of 008, two collapsible raw sections —
+//! the readable form built from the record's original bytes (never
+//! reconstructed from parsed values; decoded for display) and a
+//! byte-accurate hexadecimal dump of them — and notices for MARC-8
+//! records and for repairs the parser made.
 //!
 //! The output is a body fragment consumed by
 //! [`crate::html::templates::wrap_html`]. Everything from the record is
@@ -33,7 +35,10 @@ pub struct RenderOptions {
 
 impl Default for RenderOptions {
     fn default() -> Self {
-        RenderOptions { show_raw_view: true, field_descriptions: true }
+        RenderOptions {
+            show_raw_view: true,
+            field_descriptions: true,
+        }
     }
 }
 
@@ -342,7 +347,10 @@ pub fn subfield_description(tag: &str, code: char) -> Option<&'static str> {
 fn marc008_labels(data: &str) -> Vec<(&'static str, String)> {
     let chars: Vec<char> = data.chars().collect();
     let slice = |from: usize, to: usize| -> String {
-        chars.get(from..to).map(|s| s.iter().collect()).unwrap_or_default()
+        chars
+            .get(from..to)
+            .map(|s| s.iter().collect())
+            .unwrap_or_default()
     };
     let mut labels = Vec::new();
     if !slice(0, 6).is_empty() {
@@ -378,7 +386,10 @@ fn marc008_labels(data: &str) -> Vec<(&'static str, String)> {
 
 /// The record's title line: 245$a (+ $b when present), or a fallback.
 fn title_line(record: &MarcRecord) -> String {
-    let title = record.subfield_values("245", 'a').first().map(|s| s.to_string());
+    let title = record
+        .subfield_values("245", 'a')
+        .first()
+        .map(|s| s.to_string());
     match title {
         Some(title) => match record.subfield_values("245", 'b').first() {
             Some(subtitle) => format!("{} {}", title, subtitle),
@@ -471,12 +482,8 @@ pub fn render_record(record: &MarcRecord, options: &RenderOptions) -> String {
                     // muted inline note (and as the code's tooltip); the
                     // code and the value stay exactly as parsed.
                     let description = subfield_description(&data.tag, subfield.code);
-                    let label = description.map(|d| {
-                        format!(
-                            " <span class=\"marc-sf-desc\">{}</span>",
-                            html_text(d)
-                        )
-                    });
+                    let label = description
+                        .map(|d| format!(" <span class=\"marc-sf-desc\">{}</span>", html_text(d)));
                     let title = description
                         .map(|d| format!(" title=\"{}\"", html_text(d)))
                         .unwrap_or_default();
@@ -511,7 +518,11 @@ pub fn record_nav_html(record_number: usize, record_count: usize) -> String {
         return String::new();
     }
     let prev = if record_number == 0 { " disabled" } else { "" };
-    let next = if record_number + 1 >= record_count { " disabled" } else { "" };
+    let next = if record_number + 1 >= record_count {
+        " disabled"
+    } else {
+        ""
+    };
     format!(
         "<span id=\"marc-lister-recnav\" data-count=\"{record_count}\" \
          title=\"Record navigation: Shift+N / Shift+P\">\
@@ -570,9 +581,7 @@ pub fn record_page(
     }
     // Records the walk could not reach: the file ends early for the reader.
     if !file_errors.is_empty() {
-        body.push_str(
-            "<div class=\"marc-notice\"><strong>Reading stopped early:</strong><ul>",
-        );
+        body.push_str("<div class=\"marc-notice\"><strong>Reading stopped early:</strong><ul>");
         for (record, error) in file_errors {
             body.push_str(&format!(
                 "<li>record {}: {}</li>",
@@ -601,11 +610,66 @@ fn raw_bytes_to_text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(&display).into_owned()
 }
 
-/// The raw structure view, built from the record's **original bytes**: the
-/// leader, then one line per field taken from the directory and the data
-/// area, with subfield delimiters shown as `$`. Never reconstructed from
-/// parsed values (docs/development-roadmap.md, Phase 3) — if the directory
-/// cannot be walked, the whole raw record is dumped as text instead.
+/// How many bytes of the hex view are rendered before the rest is
+/// summarised instead: a pathological record can be huge, and the page must
+/// not become megabytes of markup. Never a silent cut — the summary says
+/// how much of the record is shown.
+const MAX_HEX_BYTES: usize = 64 * 1024;
+
+/// The byte-accurate view: every byte of `raw`, in order, as hexadecimal —
+/// 16 per row, zero-based hexadecimal offsets — with a supplementary ASCII
+/// column (printable bytes as-is, `.` otherwise; a preview, never a
+/// decoding; HTML-escaped, since source bytes can be markup characters).
+/// Generated directly from the record's bytes: no `to_bytes()`, no
+/// re-serialisation, no UTF-8 or MARC-8 decoding. The readable raw view
+/// ([`raw_view`]) is the decoded counterpart; this one is exact.
+fn hex_view(raw: &[u8]) -> String {
+    let shown = raw.len().min(MAX_HEX_BYTES);
+    let mut out = String::with_capacity(shown * 5 + 160);
+    for row in 0..shown.div_ceil(16) {
+        let from = row * 16;
+        let to = (from + 16).min(shown);
+        out.push_str(&format!("{from:08X}  "));
+        for i in from..from + 16 {
+            // Past the row's last byte: pad, so the ASCII column stays
+            // aligned.
+            match raw.get(i).filter(|_| i < to) {
+                Some(byte) => out.push_str(&format!("{byte:02X} ")),
+                None => out.push_str("   "),
+            }
+        }
+        out.push(' ');
+        let preview: String = raw[from..to]
+            .iter()
+            .map(|b| {
+                if (0x20..=0x7E).contains(b) {
+                    *b as char
+                } else {
+                    '.'
+                }
+            })
+            .collect();
+        out.push_str(&html_text(&preview));
+        out.push('\n');
+    }
+    if raw.len() > shown {
+        out.push_str(&format!(
+            "... {shown} of {} bytes shown; the readable raw view and the \
+             file itself have the whole record.\n",
+            raw.len()
+        ));
+    }
+    out
+}
+
+/// The readable raw section, built from the record's **original bytes**:
+/// the leader, then one line per field taken from the directory and the
+/// data area, with subfield delimiters shown as `$`. Never reconstructed
+/// from parsed values (docs/development-roadmap.md, Phase 3) — if the
+/// directory cannot be walked, the whole raw record is dumped as text
+/// instead. This form is decoded for display (lossy for non-UTF-8 data);
+/// the byte-exact counterpart is the hex section ([`hex_view`]) appended
+/// after it.
 fn raw_view(record: &MarcRecord) -> String {
     let raw = &record.raw;
     let mut lines = vec![format!(
@@ -631,7 +695,9 @@ fn raw_view(record: &MarcRecord) -> String {
             for chunk in dir.chunks(entry_length) {
                 let tag = String::from_utf8_lossy(&chunk[..3]).into_owned();
                 let readable = |digits: &[u8]| {
-                    std::str::from_utf8(digits).ok().and_then(|s| s.parse::<usize>().ok())
+                    std::str::from_utf8(digits)
+                        .ok()
+                        .and_then(|s| s.parse::<usize>().ok())
                 };
                 let (length, start) = (
                     readable(&chunk[3..3 + len_digits]),
@@ -639,9 +705,15 @@ fn raw_view(record: &MarcRecord) -> String {
                 );
                 match (length, start) {
                     (Some(l), Some(s))
-                        if l > 0 && s + l <= data.len() && data[s + l - 1] == crate::marc::FIELD_TERMINATOR =>
+                        if l > 0
+                            && s + l <= data.len()
+                            && data[s + l - 1] == crate::marc::FIELD_TERMINATOR =>
                     {
-                        lines.push(format!("{}  {}", tag, raw_bytes_to_text(&data[s..s + l - 1])));
+                        lines.push(format!(
+                            "{}  {}",
+                            tag,
+                            raw_bytes_to_text(&data[s..s + l - 1])
+                        ));
                     }
                     _ => {
                         walked = false;
@@ -657,8 +729,10 @@ fn raw_view(record: &MarcRecord) -> String {
     }
 
     format!(
-        "<details class=\"marc-raw\"><summary>Raw MARC (original structure)</summary><pre>{}</pre></details>",
-        html_text(&lines.join("\n"))
+        "<details class=\"marc-raw\"><summary>Raw MARC (readable form — decoded for display)</summary><pre>{}</pre></details>\
+         <details class=\"marc-raw\"><summary>Original bytes (hex) — byte-accurate</summary><pre>{}</pre></details>",
+        html_text(&lines.join("\n")),
+        hex_view(raw)
     )
 }
 
@@ -729,8 +803,9 @@ mod tests {
                 field.extend_from_slice(value.as_bytes());
             }
             field.push(crate::marc::FIELD_TERMINATOR);
-            directory
-                .extend_from_slice(format!("{}{:04}{:05}", tag, field.len(), data.len()).as_bytes());
+            directory.extend_from_slice(
+                format!("{}{:04}{:05}", tag, field.len(), data.len()).as_bytes(),
+            );
             data.extend_from_slice(&field);
         }
         let base = LEADER_LEN + directory.len() + 1;
@@ -759,7 +834,10 @@ mod tests {
         // Descriptions can be turned off.
         let page = render_record(
             &record(&[("245", "A Title")]),
-            &RenderOptions { show_raw_view: true, field_descriptions: false },
+            &RenderOptions {
+                show_raw_view: true,
+                field_descriptions: false,
+            },
         );
         assert!(!page.contains("Title statement"), "{page}");
     }
@@ -768,7 +846,10 @@ mod tests {
     fn test_indicators_and_subfield_codes() {
         let rec = record(&[("245", "A Title")]);
         let page = render_record(&rec, &RenderOptions::default());
-        assert!(page.contains("<span class=\"marc-inds\" title=\"indicators\">10</span>"), "{page}");
+        assert!(
+            page.contains("<span class=\"marc-inds\" title=\"indicators\">10</span>"),
+            "{page}"
+        );
         assert!(
             page.contains(
                 "<span class=\"marc-code\" title=\"Title proper\">$a</span> \
@@ -796,8 +877,9 @@ mod tests {
                 }
             }
             field.push(crate::marc::FIELD_TERMINATOR);
-            directory
-                .extend_from_slice(format!("{}{:04}{:05}", tag, field.len(), data.len()).as_bytes());
+            directory.extend_from_slice(
+                format!("{}{:04}{:05}", tag, field.len(), data.len()).as_bytes(),
+            );
             data.extend_from_slice(&field);
         }
         let base = LEADER_LEN + directory.len() + 1;
@@ -817,11 +899,20 @@ mod tests {
         // tag is part of the lookup key.
         assert_eq!(subfield_description("100", 'a'), Some("Personal name"));
         assert_eq!(subfield_description("245", 'a'), Some("Title proper"));
-        assert_eq!(subfield_description("650", 'a'), Some("Topical term or geographic name entry element"));
-        assert_eq!(subfield_description("020", 'a'), Some("International Standard Book Number"));
+        assert_eq!(
+            subfield_description("650", 'a'),
+            Some("Topical term or geographic name entry element")
+        );
+        assert_eq!(
+            subfield_description("020", 'a'),
+            Some("International Standard Book Number")
+        );
         // And the same field reads its codes differently.
         assert_eq!(subfield_description("245", 'b'), Some("Remainder of title"));
-        assert_eq!(subfield_description("245", 'c'), Some("Statement of responsibility"));
+        assert_eq!(
+            subfield_description("245", 'c'),
+            Some("Statement of responsibility")
+        );
     }
 
     #[test]
@@ -834,14 +925,15 @@ mod tests {
 
     #[test]
     fn test_subfield_descriptions_are_rendered_with_code_and_value() {
-        let rec = record_subfields(&[(
-            "245",
-            &[("a", "A Title :"), ("c", "by Someone.")],
-        )]);
+        let rec = record_subfields(&[("245", &[("a", "A Title :"), ("c", "by Someone.")])]);
         let page = render_record(&rec, &RenderOptions::default());
         // The code, its label and the value are all there, in order.
-        let a = page.find("<span class=\"marc-code\" title=\"Title proper\">$a</span>").expect("$a with tooltip");
-        let label = page.find("<span class=\"marc-sf-desc\">Title proper</span>").expect("the label");
+        let a = page
+            .find("<span class=\"marc-code\" title=\"Title proper\">$a</span>")
+            .expect("$a with tooltip");
+        let label = page
+            .find("<span class=\"marc-sf-desc\">Title proper</span>")
+            .expect("the label");
         let value = page.find("A Title :").expect("the value");
         let c = page.find("$c").expect("$c");
         assert!(a < label && label < value && value < c, "{page}");
@@ -852,7 +944,10 @@ mod tests {
     fn test_unknown_subfields_render_the_bare_code() {
         let rec = record_subfields(&[("999", &[("a", "Local data")])]);
         let page = render_record(&rec, &RenderOptions::default());
-        assert!(page.contains("<span class=\"marc-code\">$a</span> Local data"), "{page}");
+        assert!(
+            page.contains("<span class=\"marc-code\">$a</span> Local data"),
+            "{page}"
+        );
         assert!(!page.contains("marc-sf-desc"), "{page}");
     }
 
@@ -868,11 +963,17 @@ mod tests {
         let general = page.find("General subdivision").expect("$x label");
         let evolution = page.find("Evolution").expect("$x value");
         let second = page.find("Fossils").expect("second $a");
-        assert!(first < general && general < evolution && evolution < second, "{page}");
+        assert!(
+            first < general && general < evolution && evolution < second,
+            "{page}"
+        );
         // Two visible $a labels: one per repetition (the tooltip is not
         // counted).
         assert_eq!(
-            page.matches("<span class=\"marc-sf-desc\">Topical term or geographic name entry element</span>").count(),
+            page.matches(
+                "<span class=\"marc-sf-desc\">Topical term or geographic name entry element</span>"
+            )
+            .count(),
             2,
             "{page}"
         );
@@ -944,7 +1045,11 @@ mod tests {
         bytes.push(crate::marc::RECORD_TERMINATOR);
         let rec = MarcRecord::parse(&bytes).unwrap();
         assert_eq!(rec.leader.encoding(), Encoding::Marc8);
-        assert!(rec.warnings.is_empty(), "MARC-8 does not warn: {:?}", rec.warnings);
+        assert!(
+            rec.warnings.is_empty(),
+            "MARC-8 does not warn: {:?}",
+            rec.warnings
+        );
         let page = render_record(&rec, &RenderOptions::default());
         assert!(page.contains("MARC-8 record"), "{page}");
         assert!(page.contains("Converted to Unicode"), "{page}");
@@ -966,23 +1071,129 @@ mod tests {
     fn test_raw_view_shows_the_original_structure() {
         let rec = record(&[("245", "A Title"), ("650", "Subject")]);
         let page = render_record(&rec, &RenderOptions::default());
-        assert!(page.contains("Raw MARC (original structure)"), "{page}");
+        assert!(page.contains("Raw MARC (readable form"), "{page}");
+        assert!(page.contains("Original bytes (hex)"), "{page}");
         assert!(page.contains("LDR  "), "{page}");
         assert!(page.contains("245  10 $aA Title"), "{page}");
         assert!(page.contains("650  10 $aSubject"), "{page}");
         // Raw view can be turned off.
         let page = render_record(
             &rec,
-            &RenderOptions { show_raw_view: false, field_descriptions: true },
+            &RenderOptions {
+                show_raw_view: false,
+                field_descriptions: true,
+            },
         );
         assert!(!page.contains("marc-raw"), "{page}");
+    }
+
+    /// The hex pairs of a rendered hex view, parsed from the fixed-width
+    /// columns (offset, then 16 two-digit groups).
+    fn hex_pairs(view: &str) -> Vec<u8> {
+        let mut out = Vec::new();
+        for line in view.lines() {
+            if line.len() < 10 || !line[..8].chars().all(|c| c.is_ascii_hexdigit()) {
+                continue; // the truncation notice, not a row
+            }
+            for i in 0..16 {
+                let at = 10 + i * 3;
+                if let Some(pair) = line.get(at..at + 2) {
+                    if let Ok(byte) = u8::from_str_radix(pair, 16) {
+                        out.push(byte);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn test_hex_view_shows_every_byte_in_order() {
+        // A byte soup: all byte values, MARC-8-ish high bytes, invalid
+        // UTF-8, control bytes and the MARC separators.
+        let mut bytes: Vec<u8> = (0..=255u8).collect();
+        bytes.extend_from_slice(b"caf\xE2 \x1F a\x1E\x1D");
+        let view = hex_view(&bytes);
+        assert_eq!(hex_pairs(&view), bytes, "every byte, in order");
+    }
+
+    #[test]
+    fn test_hex_view_offsets_are_zero_based_hex_and_increment() {
+        let view = hex_view(&[0u8; 40]); // 2.5 rows
+        let offsets: Vec<&str> = view.lines().map(|l| &l[..8]).collect();
+        assert_eq!(offsets, vec!["00000000", "00000010", "00000020"]);
+        // The last row holds the remaining 8 bytes; the rest is padding.
+        assert_eq!(hex_pairs(&view).len(), 40);
+    }
+
+    #[test]
+    fn test_hex_view_ascii_column_is_an_escaped_printable_preview() {
+        // Non-printable bytes (the MARC separators, NUL) and non-ASCII
+        // bytes (UTF-8 é, invalid 0xFF) become '.', never a decoding.
+        let view = hex_view(b"AB\x00\x1F\x1E\xC3\xA9\xFF CD");
+        assert!(view.contains("AB...... CD"), "{view}");
+        // Markup characters are escaped: the preview cannot break out of
+        // the page.
+        let view = hex_view(b"<b>&");
+        assert!(view.contains("&lt;b&gt;&amp;"), "{view}");
+        assert!(!view.contains("<b>"), "{view}");
+    }
+
+    #[test]
+    fn test_hex_view_of_a_record_keeps_the_separators() {
+        // The record's own bytes: leader, directory, field and record
+        // terminators and the subfield delimiter are all in the dump.
+        let rec = record(&[("245", "A Title")]);
+        let view = hex_view(&rec.raw);
+        assert_eq!(hex_pairs(&view), rec.raw);
+        assert!(rec.raw.contains(&0x1E), "fixture has a field terminator");
+        assert!(
+            rec.raw.ends_with(&[0x1D]),
+            "fixture ends with the record terminator"
+        );
+    }
+
+    #[test]
+    fn test_hex_view_cuts_at_a_stated_limit() {
+        let mut bytes = vec![b'A'; MAX_HEX_BYTES + 32];
+        // A recognizable tail that must NOT be in the hex view.
+        bytes.extend_from_slice(b"__TAIL__");
+        let view = hex_view(&bytes);
+        assert_eq!(
+            hex_pairs(&view).len(),
+            MAX_HEX_BYTES,
+            "exactly the cap is shown"
+        );
+        let notice = format!("{} of {} bytes shown", MAX_HEX_BYTES, bytes.len());
+        assert!(view.contains(&notice), "the cut is stated: {view}");
+        assert!(!view.contains("__TAIL__"), "{view}");
+    }
+
+    #[test]
+    fn test_both_raw_sections_are_rendered_and_distinct() {
+        let rec = record(&[("245", "A Title")]);
+        let page = render_record(&rec, &RenderOptions::default());
+        let readable = page
+            .find("Raw MARC (readable form")
+            .expect("readable section");
+        let hex = page.find("Original bytes (hex)").expect("hex section");
+        assert!(readable < hex, "the hex section follows the readable one");
+        // The readable form shows decoded structure; the hex section shows
+        // the byte-accurate dump (offsets).
+        assert!(page.contains("245  10 $aA Title"), "{page}");
+        assert!(page.contains("00000000  "), "{page}");
+        // Both ride the show_raw_view option (checked by the existing
+        // off-test: no marc-raw section at all).
     }
 
     #[test]
     fn test_record_page_header() {
         let rec = record(&[("001", "1"), ("245", "A Title :")]);
         let page = record_page(&rec, 0, 1, &[], &[], &RenderOptions::default());
-        assert!(page.contains("<h1 class=\"marc-title\">A Title :</h1>"), "{page}");
+        assert!(
+            page.contains("<h1 class=\"marc-title\">A Title :</h1>"),
+            "{page}"
+        );
         assert!(page.contains("2 fields"), "{page}");
         assert!(page.contains("UTF-8 encoding"), "{page}");
         assert!(!page.contains("Record 1 of"), "{page}");
@@ -990,7 +1201,10 @@ mod tests {
         // A multi-record file shows the navigation bar.
         let page = record_page(&rec, 2, 120, &[], &[], &RenderOptions::default());
         assert!(page.contains("Record 3 of 120"), "{page}");
-        assert!(page.contains("id=\"marc-lister-recnav\" data-count=\"120\""), "{page}");
+        assert!(
+            page.contains("id=\"marc-lister-recnav\" data-count=\"120\""),
+            "{page}"
+        );
         assert!(page.contains("data-direction=\"prev\""), "{page}");
         assert!(page.contains("data-direction=\"next\""), "{page}");
         assert!(page.contains("Shift+N / Shift+P"), "{page}");
@@ -1041,7 +1255,10 @@ mod tests {
         assert!(page.contains("truncated record at byte 42"), "{page}");
         assert!(page.contains("Raw content (text fallback)"), "{page}");
         assert!(page.contains("garbage without terminators"), "{page}");
-        assert!(page.contains(" open>"), "the fallback starts expanded: {page}");
+        assert!(
+            page.contains(" open>"),
+            "the fallback starts expanded: {page}"
+        );
     }
 
     /// A real record renders with its title, descriptions and raw view.
@@ -1057,7 +1274,10 @@ mod tests {
         assert!(page.contains("Title statement"), "{page}");
         assert!(page.contains("Language:</span> eng"), "{page}");
         assert!(page.contains("18 fields"), "{page}");
-        assert!(page.contains("245  10 $aEvolution of the insects /"), "{page}");
+        assert!(
+            page.contains("245  10 $aEvolution of the insects /"),
+            "{page}"
+        );
         assert!(!page.contains("Repaired"), "{page}");
     }
 
@@ -1083,7 +1303,10 @@ mod tests {
                 tag: "245".into(),
                 indicator1: '1',
                 indicator2: '0',
-                subfields: vec![Subfield { code: 'a', value: String::new() }],
+                subfields: vec![Subfield {
+                    code: 'a',
+                    value: String::new(),
+                }],
             })],
             warnings: Vec::new(),
         };
@@ -1092,7 +1315,10 @@ mod tests {
         assert!(page.contains("title=\"indicators\">10</span>"), "{page}");
         assert!(page.contains("$a</span> "), "{page}");
         // And with no 245 at all, the page header falls back.
-        let no_245 = MarcRecord { fields: Vec::new(), ..rec };
+        let no_245 = MarcRecord {
+            fields: Vec::new(),
+            ..rec
+        };
         let page = record_page(&no_245, 0, 1, &[], &[], &RenderOptions::default());
         assert!(page.contains("MARC21 record</h1>"), "{page}");
     }
@@ -1113,7 +1339,10 @@ mod tests {
 
         // Middle: both enabled.
         let page = record_page(&rec, 1, 3, &[], &[], &RenderOptions::default());
-        assert!(page.contains("data-direction=\"prev\">&#8249; Previous"), "{page}");
+        assert!(
+            page.contains("data-direction=\"prev\">&#8249; Previous"),
+            "{page}"
+        );
         assert!(page.contains("data-direction=\"next\">Next"), "{page}");
 
         // Last: next disabled.
