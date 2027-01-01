@@ -3,7 +3,8 @@
 //! [`render_record`] turns one parsed record into the formatted view: a
 //! field table with clearly visible tags, field descriptions where known,
 //! indicators displayed separately, subfield codes distinguished from
-//! values, a labelled breakdown of 008, two collapsible raw sections —
+//! values (each subfield on its own row: code, contextual description,
+//! value), a labelled breakdown of 008, two collapsible raw sections —
 //! the readable form built from the record's original bytes (never
 //! reconstructed from parsed values; decoded for display) and a
 //! byte-accurate hexadecimal dump of them — and notices for MARC-8
@@ -59,9 +60,11 @@ td.marc-tag {{ font-family: {mono}; font-weight: 600; white-space: nowrap; width
 td.marc-desc {{ font-size: 0.85em; opacity: 0.75; white-space: nowrap; width: 12em; padding-top: 8px; }}
 td.marc-data {{ word-break: break-word; }}
 .marc-inds {{ font-family: {mono}; font-size: 0.85em; border: 1px solid var(--marc-lister-border); border-radius: 4px; padding: 0 4px; margin-right: 6px; opacity: 0.8; }}
-.marc-subfield {{ white-space: pre-wrap; }}
+.marc-subfields {{ display: grid; grid-template-columns: 2.4em minmax(5em, 20em) minmax(0, 1fr); column-gap: 8px; row-gap: 2px; margin-top: 3px; align-items: baseline; }}
+.marc-subfield-row {{ display: contents; }}
 .marc-code {{ font-family: {mono}; font-size: 0.85em; font-weight: 600; color: var(--marc-lister-link); }}
-.marc-sf-desc {{ font-size: 0.8em; opacity: 0.55; margin-right: 4px; }}
+.marc-sf-desc {{ font-size: 0.8em; opacity: 0.55; }}
+.marc-sf-value {{ white-space: pre-wrap; word-break: break-word; }}
 .marc-control-data {{ font-family: {mono}; font-size: 0.9em; }}
 ul.marc-008 {{ margin: 6px 0 0; padding: 0; font-size: 0.85em; list-style: none; }}
 .marc-008 li {{ display: inline-block; margin: 2px 10px 2px 0; }}
@@ -477,24 +480,42 @@ pub fn render_record(record: &MarcRecord, options: &RenderOptions) -> String {
                     html_text(&data.indicator1.to_string()),
                     html_text(&data.indicator2.to_string())
                 ));
+                // Each subfield on its own row: a code column, a
+                // description column (sized to its content, capped) and a
+                // value column that wraps — a grid over the whole field, so
+                // the columns line up across the field's subfields. The
+                // row divs are for structure only (`display: contents`).
+                body.push_str("<div class=\"marc-subfields\">");
                 for subfield in &data.subfields {
                     // A known (tag, code) pair gets its MARC 21 label as a
-                    // muted inline note (and as the code's tooltip); the
-                    // code and the value stay exactly as parsed.
+                    // muted note (and as the code's tooltip), with an em
+                    // dash before the value — presentation only. Unknown
+                    // combinations keep an empty description cell, so the
+                    // value stays in the value column; no guessed label.
                     let description = subfield_description(&data.tag, subfield.code);
-                    let label = description
-                        .map(|d| format!(" <span class=\"marc-sf-desc\">{}</span>", html_text(d)));
+                    let label = match description {
+                        Some(d) => {
+                            format!(
+                                "<span class=\"marc-sf-desc\">{} \u{2014}</span>",
+                                html_text(d)
+                            )
+                        }
+                        None => "<span class=\"marc-sf-desc\"></span>".to_string(),
+                    };
                     let title = description
                         .map(|d| format!(" title=\"{}\"", html_text(d)))
                         .unwrap_or_default();
                     body.push_str(&format!(
-                        "<span class=\"marc-subfield\"><span class=\"marc-code\"{}>${}</span>{} {}</span>",
+                        "<div class=\"marc-subfield-row\"\
+                         ><span class=\"marc-code\"{}>${}</span>{}\
+                         <span class=\"marc-sf-value\">{}</span></div>",
                         title,
                         html_text(&subfield.code.to_string()),
-                        label.unwrap_or_default(),
+                        label,
                         html_text(&subfield.value)
                     ));
                 }
+                body.push_str("</div>");
                 body.push_str("</td>");
             }
         }
@@ -852,8 +873,11 @@ mod tests {
         );
         assert!(
             page.contains(
-                "<span class=\"marc-code\" title=\"Title proper\">$a</span> \
-                 <span class=\"marc-sf-desc\">Title proper</span> A Title"
+                "<div class=\"marc-subfields\">\
+                 <div class=\"marc-subfield-row\">\
+                 <span class=\"marc-code\" title=\"Title proper\">$a</span>\
+                 <span class=\"marc-sf-desc\">Title proper \u{2014}</span>\
+                 <span class=\"marc-sf-value\">A Title</span></div></div>"
             ),
             "{page}"
         );
@@ -927,28 +951,107 @@ mod tests {
     fn test_subfield_descriptions_are_rendered_with_code_and_value() {
         let rec = record_subfields(&[("245", &[("a", "A Title :"), ("c", "by Someone.")])]);
         let page = render_record(&rec, &RenderOptions::default());
-        // The code, its label and the value are all there, in order.
+        // The code, its label and the value are all there, in order —
+        // the label and the value in separate spans of one row.
         let a = page
             .find("<span class=\"marc-code\" title=\"Title proper\">$a</span>")
             .expect("$a with tooltip");
         let label = page
-            .find("<span class=\"marc-sf-desc\">Title proper</span>")
+            .find("<span class=\"marc-sf-desc\">Title proper \u{2014}</span>")
             .expect("the label");
-        let value = page.find("A Title :").expect("the value");
+        let value = page
+            .find("<span class=\"marc-sf-value\">A Title :</span>")
+            .expect("the value in its own span");
         let c = page.find("$c").expect("$c");
         assert!(a < label && label < value && value < c, "{page}");
         assert!(page.contains("Statement of responsibility"), "{page}");
     }
 
     #[test]
+    fn test_each_subfield_is_one_row_and_the_field_is_one_entry() {
+        let rec = record_subfields(&[("245", &[("a", "A Title :"), ("c", "by Someone.")])]);
+        let page = render_record(&rec, &RenderOptions::default());
+        // One row per subfield, inside one container for the field.
+        assert_eq!(
+            page.matches("<div class=\"marc-subfields\">").count(),
+            1,
+            "{page}"
+        );
+        assert_eq!(
+            page.matches("<div class=\"marc-subfield-row\">").count(),
+            2,
+            "one row per subfield"
+        );
+        // The tag and the field description appear once for the whole
+        // field, not once per subfield (the cell text, not the tooltip).
+        assert_eq!(
+            page.matches("<td class=\"marc-tag\" title=\"field 245\">245</td>")
+                .count(),
+            1,
+            "{page}"
+        );
+        assert_eq!(page.matches(">Title statement</td>").count(), 1, "{page}");
+    }
+
+    #[test]
+    fn test_260_renders_its_subfields_in_order() {
+        let rec = record_subfields(&[(
+            "260",
+            &[
+                ("a", "Cambridge :"),
+                ("b", "University Press,"),
+                ("c", "2005."),
+            ],
+        )]);
+        let page = render_record(&rec, &RenderOptions::default());
+        assert_eq!(
+            page.matches("<div class=\"marc-subfield-row\">").count(),
+            3,
+            "{page}"
+        );
+        // Source order: place, publisher, date.
+        let place = page.find("Cambridge :").expect("place");
+        let publisher = page.find("University Press,").expect("publisher");
+        let date = page.find("2005.").expect("date");
+        assert!(place < publisher && publisher < date, "{page}");
+    }
+
+    #[test]
+    fn test_empty_subfield_value_keeps_its_row() {
+        let rec = record_subfields(&[("245", &[("a", ""), ("c", "by Someone.")])]);
+        let page = render_record(&rec, &RenderOptions::default());
+        // The empty $a is still a row with its code and an empty value.
+        assert_eq!(
+            page.matches("<div class=\"marc-subfield-row\">").count(),
+            2,
+            "{page}"
+        );
+        assert!(
+            page.contains("<span class=\"marc-sf-value\"></span>"),
+            "the empty value span is rendered, not dropped: {page}"
+        );
+    }
+
+    #[test]
     fn test_unknown_subfields_render_the_bare_code() {
         let rec = record_subfields(&[("999", &[("a", "Local data")])]);
         let page = render_record(&rec, &RenderOptions::default());
+        // Unknown (tag, code): the code and the value, an empty
+        // description cell (so the value stays in its column) and no
+        // separator — no fabricated label.
         assert!(
-            page.contains("<span class=\"marc-code\">$a</span> Local data"),
+            page.contains(
+                "<span class=\"marc-code\">$a</span>\
+                 <span class=\"marc-sf-desc\"></span>\
+                 <span class=\"marc-sf-value\">Local data</span>"
+            ),
             "{page}"
         );
-        assert!(!page.contains("marc-sf-desc"), "{page}");
+        let table = &page[..page.find("<details").unwrap_or(page.len())];
+        assert!(
+            !table.contains('\u{2014}'),
+            "no separator without a description: {page}"
+        );
     }
 
     #[test]
@@ -971,10 +1074,16 @@ mod tests {
         // counted).
         assert_eq!(
             page.matches(
-                "<span class=\"marc-sf-desc\">Topical term or geographic name entry element</span>"
+                "<span class=\"marc-sf-desc\">Topical term or geographic name entry element \u{2014}</span>"
             )
             .count(),
             2,
+            "{page}"
+        );
+        // And each repetition is its own row.
+        assert_eq!(
+            page.matches("<div class=\"marc-subfield-row\">").count(),
+            3,
             "{page}"
         );
     }
@@ -1313,7 +1422,14 @@ mod tests {
         let page = render_record(&rec, &RenderOptions::default());
         assert!(page.contains(">245</td>"), "{page}");
         assert!(page.contains("title=\"indicators\">10</span>"), "{page}");
-        assert!(page.contains("$a</span> "), "{page}");
+        // An empty value is a row like any other, not a dropped one.
+        assert!(
+            page.contains(
+                "<span class=\"marc-sf-desc\">Title proper \u{2014}</span>\
+                 <span class=\"marc-sf-value\"></span>"
+            ),
+            "{page}"
+        );
         // And with no 245 at all, the page header falls back.
         let no_245 = MarcRecord {
             fields: Vec::new(),

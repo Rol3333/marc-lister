@@ -274,12 +274,34 @@ fn real_world_record_renders_with_subfield_labels() {
     // Each label sits directly in front of its value (the title also
     // appears in the page heading, so adjacency is what is checked).
     assert!(
-        page.contains("\">Title proper</span> Evolution of the insects /"),
+        page.contains(
+            "<span class=\"marc-sf-desc\">Title proper \u{2014}</span>\
+             <span class=\"marc-sf-value\">Evolution of the insects /</span>"
+        ),
         "{page}"
     );
     assert!(
-        page.contains("\">Statement of responsibility</span> David Grimaldi, Michael S. Engel."),
+        page.contains(
+            "<span class=\"marc-sf-desc\">Statement of responsibility \u{2014}</span>\
+             <span class=\"marc-sf-value\">David Grimaldi, Michael S. Engel.</span>"
+        ),
         "{page}"
+    );
+    // One row per subfield of the 245 (the field is one entry; other
+    // fields have their own rows).
+    let row = page
+        .find("<td class=\"marc-tag\" title=\"field 245\">")
+        .expect("the 245 field");
+    let start = row
+        + page[row..]
+            .find("<td class=\"marc-data\">")
+            .expect("the 245 content cell");
+    let end = start + page[start..].find("</td>").expect("the 245 cell ends");
+    let cell = &page[start..end];
+    assert_eq!(
+        cell.matches("<div class=\"marc-subfield-row\">").count(),
+        2,
+        "one row per 245 subfield: {page}"
     );
     // Codes stay visible next to their labels.
     assert!(page.contains("$a"), "{page}");
