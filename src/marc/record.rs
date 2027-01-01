@@ -21,7 +21,7 @@
 
 use crate::marc::directory::{self, Directory};
 use crate::marc::encoding::Encoding;
-use crate::marc::fields::{extract_field, ExtractionNotes, Field};
+use crate::marc::fields::{ExtractionNotes, Field, extract_field};
 
 /// Ends each field (and the directory).
 pub const FIELD_TERMINATOR: u8 = 0x1E;
@@ -75,7 +75,10 @@ impl std::fmt::Display for ParseErrorKind {
             ParseErrorKind::Truncated => write!(f, "truncated record"),
             ParseErrorKind::MalformedLeader => write!(f, "malformed leader"),
             ParseErrorKind::BadRecordLength { declared, actual } => {
-                write!(f, "record length {declared} disagrees with the record ({actual} bytes)")
+                write!(
+                    f,
+                    "record length {declared} disagrees with the record ({actual} bytes)"
+                )
             }
             ParseErrorKind::BadDirectory => write!(f, "unusable directory"),
         }
@@ -143,22 +146,37 @@ impl std::fmt::Display for ParseWarningKind {
                 write!(f, "base address {declared} repaired to {actual}")
             }
             ParseWarningKind::DirectoryOffsetsRepaired { declared, scanned } => {
-                write!(f, "directory offsets repaired by scanning ({declared} entries claimed, {scanned} fields found)")
+                write!(
+                    f,
+                    "directory offsets repaired by scanning ({declared} entries claimed, {scanned} fields found)"
+                )
             }
             ParseWarningKind::RaggedDirectory { extra_bytes } => {
                 write!(f, "ragged directory: {extra_bytes} bytes ignored")
             }
             ParseWarningKind::NonstandardEntryMap { entry_length } => {
-                write!(f, "nonstandard entry map (entry length {entry_length}, MARC21 is 12)")
+                write!(
+                    f,
+                    "nonstandard entry map (entry length {entry_length}, MARC21 is 12)"
+                )
             }
-            ParseWarningKind::NonstandardIndicatorCounts { indicators, subfield_codes } => {
-                write!(f, "nonstandard indicator/subfield counts ({indicators}/{subfield_codes})")
+            ParseWarningKind::NonstandardIndicatorCounts {
+                indicators,
+                subfield_codes,
+            } => {
+                write!(
+                    f,
+                    "nonstandard indicator/subfield counts ({indicators}/{subfield_codes})"
+                )
             }
             ParseWarningKind::CrlfStripped { values } => {
                 write!(f, "CR/LF stripped from {values} values")
             }
             ParseWarningKind::InvalidUtf8 { values } => {
-                write!(f, "{values} values are not valid UTF-8 although the leader declares UTF-8")
+                write!(
+                    f,
+                    "{values} values are not valid UTF-8 although the leader declares UTF-8"
+                )
             }
             ParseWarningKind::TrailingBytes { count } => {
                 write!(f, "{count} trailing bytes belonged to no field")
@@ -170,7 +188,10 @@ impl std::fmt::Display for ParseWarningKind {
                 write!(f, "{count} CR/LF bytes skipped between records")
             }
             ParseWarningKind::Marc8Unmapped { count } => {
-                write!(f, "{count} MARC-8 characters could not be converted (shown as \u{FFFD})")
+                write!(
+                    f,
+                    "{count} MARC-8 characters could not be converted (shown as \u{FFFD})"
+                )
             }
         }
     }
@@ -218,7 +239,10 @@ impl Leader {
                 return Err(ParseError {
                     kind: ParseErrorKind::MalformedLeader,
                     offset: at + range.start,
-                    detail: format!("leader bytes {}..{} ({}) are not numeric", range.start, range.end, what),
+                    detail: format!(
+                        "leader bytes {}..{} ({}) are not numeric",
+                        range.start, range.end, what
+                    ),
                 });
             }
             Ok(std::str::from_utf8(bytes).unwrap().parse().unwrap())
@@ -252,7 +276,10 @@ impl Leader {
 
     /// (length digits, start digits) of a directory entry, from the entry map.
     fn entry_digit_widths(&self) -> (usize, usize) {
-        ((self.entry_map[0] - b'0') as usize, (self.entry_map[1] - b'0') as usize)
+        (
+            (self.entry_map[0] - b'0') as usize,
+            (self.entry_map[1] - b'0') as usize,
+        )
     }
 
     /// The character coding the record declares.
@@ -286,7 +313,10 @@ impl MarcRecord {
             return Err(ParseError {
                 kind: ParseErrorKind::Truncated,
                 offset: 0,
-                detail: format!("{} bytes; a record needs at least {MIN_RECORD_LEN}", bytes.len()),
+                detail: format!(
+                    "{} bytes; a record needs at least {MIN_RECORD_LEN}",
+                    bytes.len()
+                ),
             });
         }
         let mut raw_leader = [0u8; LEADER_LEN];
@@ -299,7 +329,10 @@ impl MarcRecord {
         {
             declared
         } else {
-            match bytes[LEADER_LEN..].iter().position(|&b| b == RECORD_TERMINATOR) {
+            match bytes[LEADER_LEN..]
+                .iter()
+                .position(|&b| b == RECORD_TERMINATOR)
+            {
                 Some(k) => {
                     let actual = LEADER_LEN + k + 1;
                     if actual < MIN_RECORD_LEN {
@@ -323,7 +356,7 @@ impl MarcRecord {
                         kind: ParseErrorKind::Truncated,
                         offset: bytes.len(),
                         detail: "no record terminator (0x1D) found".to_string(),
-                    })
+                    });
                 }
             }
         };
@@ -336,9 +369,12 @@ impl MarcRecord {
         self.fields
             .iter()
             .filter_map(|field| match field {
-                Field::Data(f) if f.tag == tag => {
-                    Some(f.subfields.iter().filter(|s| s.code == code).map(|s| s.value.as_str()))
-                }
+                Field::Data(f) if f.tag == tag => Some(
+                    f.subfields
+                        .iter()
+                        .filter(|s| s.code == code)
+                        .map(|s| s.value.as_str()),
+                ),
                 _ => None,
             })
             .flatten()
@@ -407,7 +443,10 @@ fn parse_span(bytes: &[u8], start: usize, end: usize) -> Result<MarcRecord, Pars
     let leader = Leader::parse(raw_leader, start)?;
     if rec[len - 1] != RECORD_TERMINATOR {
         return Err(ParseError {
-            kind: ParseErrorKind::BadRecordLength { declared: leader.record_length, actual: len },
+            kind: ParseErrorKind::BadRecordLength {
+                declared: leader.record_length,
+                actual: len,
+            },
             offset: start + len - 1,
             detail: "the span does not end at a record terminator (0x1D)".to_string(),
         });
@@ -431,16 +470,22 @@ fn parse_span(bytes: &[u8], start: usize, end: usize) -> Result<MarcRecord, Pars
     let in_range = (LEADER_LEN + 1..len).contains(&base) && rec[base - 1] == FIELD_TERMINATOR;
     if !in_range {
         let declared = base;
-        base = match rec[LEADER_LEN..len - 1].iter().position(|&b| b == FIELD_TERMINATOR) {
+        base = match rec[LEADER_LEN..len - 1]
+            .iter()
+            .position(|&b| b == FIELD_TERMINATOR)
+        {
             Some(k) => LEADER_LEN + k + 1,
             None => {
                 return Err(directory::bad_directory_error(
                     start + LEADER_LEN,
                     "no field terminator (0x1E) after the leader",
-                ))
+                ));
             }
         };
-        warnings.push(warning(ParseWarningKind::BaseAddressRepaired { declared, actual: base }));
+        warnings.push(warning(ParseWarningKind::BaseAddressRepaired {
+            declared,
+            actual: base,
+        }));
     }
 
     // --- directory --------------------------------------------------------
@@ -453,15 +498,17 @@ fn parse_span(bytes: &[u8], start: usize, end: usize) -> Result<MarcRecord, Pars
             extra_bytes: dir_area_len - usable,
         }));
     }
-    let directory = Directory::parse(&rec[LEADER_LEN..LEADER_LEN + usable], len_digits, start_digits);
+    let directory = Directory::parse(
+        &rec[LEADER_LEN..LEADER_LEN + usable],
+        len_digits,
+        start_digits,
+    );
     let data = &rec[base..len - 1]; // excludes the record terminator
 
     // --- field spans: the directory when it tiles the data, else a scan ---
     let mut tags: Vec<String> = Vec::new();
     let mut spans: Vec<(usize, usize)> = Vec::new();
-    let directory_clean = directory
-        .as_ref()
-        .is_some_and(|d| d.spans_tile_data(data));
+    let directory_clean = directory.as_ref().is_some_and(|d| d.spans_tile_data(data));
     if directory_clean {
         let d = directory.as_ref().unwrap();
         for entry in &d.entries {
@@ -501,19 +548,32 @@ fn parse_span(bytes: &[u8], start: usize, end: usize) -> Result<MarcRecord, Pars
     let mut fields = Vec::with_capacity(spans.len());
     for (tag, (s, l)) in tags.into_iter().zip(spans) {
         // A span always ends at the field terminator; the data excludes it.
-        fields.push(extract_field(&tag, &data[s..s + l - 1], leader.encoding(), &mut notes));
+        fields.push(extract_field(
+            &tag,
+            &data[s..s + l - 1],
+            leader.encoding(),
+            &mut notes,
+        ));
     }
     if notes.crlf_stripped > 0 {
-        warnings.push(warning(ParseWarningKind::CrlfStripped { values: notes.crlf_stripped }));
+        warnings.push(warning(ParseWarningKind::CrlfStripped {
+            values: notes.crlf_stripped,
+        }));
     }
     if notes.invalid_utf8 > 0 && leader.encoding() == Encoding::Utf8 {
-        warnings.push(warning(ParseWarningKind::InvalidUtf8 { values: notes.invalid_utf8 }));
+        warnings.push(warning(ParseWarningKind::InvalidUtf8 {
+            values: notes.invalid_utf8,
+        }));
     }
     if notes.marc8_unmapped > 0 {
-        warnings.push(warning(ParseWarningKind::Marc8Unmapped { count: notes.marc8_unmapped }));
+        warnings.push(warning(ParseWarningKind::Marc8Unmapped {
+            count: notes.marc8_unmapped,
+        }));
     }
     for tag in notes.short_fields.iter().chain(notes.junk_fields.iter()) {
-        warnings.push(warning(ParseWarningKind::MalformedField { tag: tag.clone() }));
+        warnings.push(warning(ParseWarningKind::MalformedField {
+            tag: tag.clone(),
+        }));
     }
 
     Ok(MarcRecord {
@@ -675,7 +735,10 @@ impl RecordIndex {
             return Err(ParseError {
                 kind: ParseErrorKind::Truncated,
                 offset: bytes.len(),
-                detail: format!("record {index} is not in the index ({} records)", self.spans.len()),
+                detail: format!(
+                    "record {index} is not in the index ({} records)",
+                    self.spans.len()
+                ),
             });
         };
         parse_span(bytes, start, end)
@@ -721,7 +784,11 @@ impl MarcFile {
                 Err(e) => failures.push((i, e)),
             }
         }
-        MarcFile { index, records, failures }
+        MarcFile {
+            index,
+            records,
+            failures,
+        }
     }
 
     /// How many records the file contains (including ones that failed to
@@ -795,7 +862,12 @@ mod tests {
             &[
                 B::Ctl("001", s("12345")),
                 B::Ctl("008", s("261229s2026    ne      000 0 eng d")),
-                B::D("245", '1', '0', vec![('a', s("A synthetic fixture :")), ('c', s("by Jane Doe."))]),
+                B::D(
+                    "245",
+                    '1',
+                    '0',
+                    vec![('a', s("A synthetic fixture :")), ('c', s("by Jane Doe."))],
+                ),
                 B::D("650", ' ', '0', vec![('a', s("Machine-readable records."))]),
             ],
             b'a',
@@ -813,7 +885,10 @@ mod tests {
         assert_eq!(record.fields.len(), 4);
         assert_eq!(
             record.fields[0],
-            Field::Control(ControlField { tag: "001".into(), data: "12345".into() })
+            Field::Control(ControlField {
+                tag: "001".into(),
+                data: "12345".into()
+            })
         );
         match &record.fields[2] {
             Field::Data(f) => {
@@ -821,14 +896,23 @@ mod tests {
                 assert_eq!(
                     f.subfields,
                     vec![
-                        Subfield { code: 'a', value: "A synthetic fixture :".into() },
-                        Subfield { code: 'c', value: "by Jane Doe.".into() },
+                        Subfield {
+                            code: 'a',
+                            value: "A synthetic fixture :".into()
+                        },
+                        Subfield {
+                            code: 'c',
+                            value: "by Jane Doe.".into()
+                        },
                     ]
                 );
             }
             other => panic!("expected a data field, got {other:?}"),
         }
-        assert_eq!(record.subfield_values("245", 'a'), vec!["A synthetic fixture :"]);
+        assert_eq!(
+            record.subfield_values("245", 'a'),
+            vec!["A synthetic fixture :"]
+        );
         // The raw bytes are retained.
         assert_eq!(record.raw, bytes);
     }
@@ -861,7 +945,10 @@ mod tests {
         assert_eq!(record.fields.len(), 4, "the fields still parse");
         assert_eq!(
             record.warnings[0].kind,
-            ParseWarningKind::RecordLengthRepaired { declared: actual + 1, actual }
+            ParseWarningKind::RecordLengthRepaired {
+                declared: actual + 1,
+                actual
+            }
         );
         assert_eq!(record.raw.len(), actual);
 
@@ -915,7 +1002,8 @@ mod tests {
     #[test]
     fn test_wrong_base_address_is_repaired() {
         let mut bytes = sample();
-        let declared = usize::from_str_radix(std::str::from_utf8(&bytes[12..17]).unwrap(), 10).unwrap();
+        let declared =
+            usize::from_str_radix(std::str::from_utf8(&bytes[12..17]).unwrap(), 10).unwrap();
         // Shift the base by one: the byte before the claimed directory end
         // is no longer the 0x1E.
         bytes[12..17].copy_from_slice(format!("{:05}", declared + 1).as_bytes());
@@ -923,7 +1011,10 @@ mod tests {
         assert_eq!(record.fields.len(), 4, "the fields still parse");
         assert_eq!(
             record.warnings[0].kind,
-            ParseWarningKind::BaseAddressRepaired { declared: declared + 1, actual: declared }
+            ParseWarningKind::BaseAddressRepaired {
+                declared: declared + 1,
+                actual: declared
+            }
         );
     }
 
@@ -934,12 +1025,16 @@ mod tests {
         // more, but the data area is intact. sample() has 4 fields.
         for i in 0..4 {
             let at = LEADER_LEN + i * 12 + 7;
-            let start = usize::from_str_radix(std::str::from_utf8(&bytes[at..at + 5]).unwrap(), 10).unwrap();
+            let start = usize::from_str_radix(std::str::from_utf8(&bytes[at..at + 5]).unwrap(), 10)
+                .unwrap();
             bytes[at..at + 5].copy_from_slice(format!("{:05}", start + 1).as_bytes());
         }
         let record = MarcRecord::parse(&bytes).unwrap();
         assert_eq!(record.fields.len(), 4, "the fields still parse");
-        assert_eq!(record.subfield_values("245", 'a'), vec!["A synthetic fixture :"]);
+        assert_eq!(
+            record.subfield_values("245", 'a'),
+            vec!["A synthetic fixture :"]
+        );
         assert!(matches!(
             record.warnings[0].kind,
             ParseWarningKind::DirectoryOffsetsRepaired { .. }
@@ -957,7 +1052,13 @@ mod tests {
         );
         let record = MarcRecord::parse(&bytes).unwrap();
         assert_eq!(record.subfield_values("245", 'a'), vec!["Title"]);
-        assert_eq!(record.fields[0], Field::Control(ControlField { tag: "001".into(), data: "12345".into() }));
+        assert_eq!(
+            record.fields[0],
+            Field::Control(ControlField {
+                tag: "001".into(),
+                data: "12345".into()
+            })
+        );
         assert_eq!(
             record.warnings[0].kind,
             ParseWarningKind::CrlfStripped { values: 2 }
@@ -974,7 +1075,10 @@ mod tests {
         let record = MarcRecord::parse(&bytes).unwrap();
         assert_eq!(record.leader.encoding(), Encoding::Marc8);
         assert!(record.warnings.is_empty(), "{:?}", record.warnings);
-        assert_eq!(record.subfield_values("245", 'a'), vec!["Cafe\u{301} au lait"]);
+        assert_eq!(
+            record.subfield_values("245", 'a'),
+            vec!["Cafe\u{301} au lait"]
+        );
         // Standalone ANSEL graphics: 0xB1 is ł, 0xF2 is the combining dot
         // below (which precedes its base in MARC-8).
         let bytes = build_record(&[B::D("245", '1', '0', vec![('a', b"\xB1\xF2d")])], b' ');
@@ -1013,10 +1117,7 @@ mod tests {
     fn test_index_walks_multiple_records() {
         let a = sample();
         let b = build_record(&[B::Ctl("001", s("2"))], b'a');
-        let c = build_record(
-            &[B::D("245", '0', '0', vec![('a', s("Minimal."))])],
-            b'a',
-        );
+        let c = build_record(&[B::D("245", '0', '0', vec![('a', s("Minimal."))])], b'a');
         let mut file_bytes = Vec::new();
         file_bytes.extend_from_slice(&a);
         file_bytes.extend_from_slice(b"\r\n"); // separators between records
@@ -1028,7 +1129,10 @@ mod tests {
         assert_eq!(index.spans.len(), 3);
         assert_eq!(index.spans[0], (0, a.len()));
         assert_eq!(index.spans[1], (a.len() + 2, a.len() + 2 + b.len()));
-        assert_eq!(index.spans[2], (file_bytes.len() - c.len(), file_bytes.len()));
+        assert_eq!(
+            index.spans[2],
+            (file_bytes.len() - c.len(), file_bytes.len())
+        );
         assert_eq!(index.warnings.len(), 1);
         assert_eq!(
             index.warnings[0].1.kind,
@@ -1099,7 +1203,12 @@ mod tests {
         assert_eq!(index.spans.len(), 1, "the first record survives");
         assert!(index.parse_at(&file_bytes, 0).is_ok());
         assert!(index.recognized(), "one record was indexed");
-        assert_eq!(index.errors.len(), 1, "the garbage is reported: {:?}", index.errors);
+        assert_eq!(
+            index.errors.len(),
+            1,
+            "the garbage is reported: {:?}",
+            index.errors
+        );
     }
 
     #[test]
@@ -1107,7 +1216,10 @@ mod tests {
         let index = RecordIndex::build(b"; mIRC script, not a MARC record");
         assert!(!index.recognized());
         assert_eq!(index.errors.len(), 1);
-        assert!(matches!(index.errors[0].1.kind, ParseErrorKind::MalformedLeader));
+        assert!(matches!(
+            index.errors[0].1.kind,
+            ParseErrorKind::MalformedLeader
+        ));
         // Empty file: no records, no errors.
         let index = RecordIndex::build(b"");
         assert!(!index.recognized() && index.errors.is_empty());
@@ -1124,7 +1236,10 @@ mod tests {
     struct Lcg(u64);
     impl Lcg {
         fn next(&mut self) -> u64 {
-            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
             self.0 >> 33
         }
     }

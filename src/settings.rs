@@ -15,10 +15,14 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use windows::Win32::System::WindowsProgramming::{GetPrivateProfileStringW, WritePrivateProfileStringW};
+use windows::Win32::System::WindowsProgramming::{
+    GetPrivateProfileStringW, WritePrivateProfileStringW,
+};
 use windows::core::PCWSTR;
 
-use crate::html::templates::{DEFAULT_ZOOM, FontSettings, is_font_name, is_font_size, is_zoom_step};
+use crate::html::templates::{
+    DEFAULT_ZOOM, FontSettings, is_font_name, is_font_size, is_zoom_step,
+};
 
 /// The product name, defined once. A macro so that compile-time constants and
 /// message texts can be built from it with `concat!`.
@@ -57,7 +61,9 @@ static STORE: OnceLock<Store> = OnceLock::new();
 /// The plugin's settings store: what `ListSetDefaultParams` set, and nothing
 /// if the host never reported its ini folder.
 fn store() -> &'static Store {
-    STORE.get_or_init(|| Store::Unavailable("The host did not report its settings folder".to_string()))
+    STORE.get_or_init(|| {
+        Store::Unavailable("The host did not report its settings folder".to_string())
+    })
 }
 
 /// The plugin's store for the host's ini folder (the folder of
@@ -66,7 +72,10 @@ pub fn ini_store_for(ini_folder: &Path) -> Store {
     if ini_folder.as_os_str().is_empty() {
         Store::Unavailable("The host reported an empty settings folder".to_string())
     } else if !ini_folder.is_dir() {
-        Store::Unavailable(format!("The host's settings folder {} was not found", ini_folder.display()))
+        Store::Unavailable(format!(
+            "The host's settings folder {} was not found",
+            ini_folder.display()
+        ))
     } else {
         Store::Ini(ini_folder.join(PLUGIN_INI_NAME))
     }
@@ -224,7 +233,9 @@ fn font_settings_in(store: &Store) -> (FontSettings, Vec<String>) {
             if name.is_empty() || is_font_name(&name) {
                 *target = name;
             } else {
-                notes.push(format!("The saved {label} font is not a valid font name and is not used."));
+                notes.push(format!(
+                    "The saved {label} font is not a valid font name and is not used."
+                ));
             }
         }
     };
@@ -234,7 +245,11 @@ fn font_settings_in(store: &Store) -> (FontSettings, Vec<String>) {
         if is_font_size(size) {
             fonts.text_size = size;
         } else {
-            notes.push(format!("The saved text size {size} is outside {}-{} px and is not used.", crate::html::templates::MIN_FONT_SIZE, crate::html::templates::MAX_FONT_SIZE));
+            notes.push(format!(
+                "The saved text size {size} is outside {}-{} px and is not used.",
+                crate::html::templates::MIN_FONT_SIZE,
+                crate::html::templates::MAX_FONT_SIZE
+            ));
         }
     }
     (fonts, notes)
@@ -251,11 +266,23 @@ pub const FONT_VALUES: usize = 3;
 
 fn set_font_settings_in(store: &Store, fonts: &FontSettings) -> Vec<(&'static str, String)> {
     let results = [
-        ("Text font", write_string_in(store, TEXT_FONT, &fonts.text_font)),
-        ("Text size", write_dword_in(store, TEXT_SIZE, fonts.text_size)),
-        ("Heading font", write_string_in(store, HEADING_FONT, &fonts.heading_font)),
+        (
+            "Text font",
+            write_string_in(store, TEXT_FONT, &fonts.text_font),
+        ),
+        (
+            "Text size",
+            write_dword_in(store, TEXT_SIZE, fonts.text_size),
+        ),
+        (
+            "Heading font",
+            write_string_in(store, HEADING_FONT, &fonts.heading_font),
+        ),
     ];
-    results.into_iter().filter_map(|(label, r)| r.err().map(|e| (label, e))).collect()
+    results
+        .into_iter()
+        .filter_map(|(label, r)| r.err().map(|e| (label, e)))
+        .collect()
 }
 
 /// Zoom of MARC Lister's pages in percent, one of `ZOOM_STEPS` (#16).
@@ -315,7 +342,9 @@ impl Theme {
     }
 
     pub fn parse(value: &str) -> Option<Theme> {
-        [Theme::Automatic, Theme::Light, Theme::Dark].into_iter().find(|t| t.name() == value)
+        [Theme::Automatic, Theme::Light, Theme::Dark]
+            .into_iter()
+            .find(|t| t.name() == value)
     }
 
     /// Dark or not, given what Automatic means now.
@@ -341,7 +370,12 @@ fn theme_in(store: &Store) -> (Theme, Option<String>) {
         None => (Theme::Automatic, None),
         Some(value) => match Theme::parse(&value) {
             Some(theme) => (theme, None),
-            None => (Theme::Automatic, Some(format!("The saved colours \"{value}\" are not auto, light or dark and are not used."))),
+            None => (
+                Theme::Automatic,
+                Some(format!(
+                    "The saved colours \"{value}\" are not auto, light or dark and are not used."
+                )),
+            ),
         },
     }
 }
@@ -376,7 +410,13 @@ fn data_folder_name(host_program: &str, elevated: bool) -> String {
     let host: String = host_program
         .to_lowercase()
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     format!("{}-{}", host, if elevated { "elevated" } else { "normal" })
 }
@@ -399,7 +439,9 @@ fn host_program_name() -> Result<String, String> {
 
 fn is_elevated() -> Result<bool, String> {
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
-    use windows::Win32::Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation};
+    use windows::Win32::Security::{
+        GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+    };
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     unsafe {
         let mut token = HANDLE::default();
@@ -424,8 +466,13 @@ fn local_app_data_folder() -> Result<std::path::PathBuf, String> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
     unsafe {
-        let path = SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, None)
-            .map_err(|e| format!("cannot find the local application data folder: {}", e.message()))?;
+        let path =
+            SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, None).map_err(|e| {
+                format!(
+                    "cannot find the local application data folder: {}",
+                    e.message()
+                )
+            })?;
         let result = path.to_string();
         CoTaskMemFree(Some(path.0 as *const _));
         result
@@ -443,10 +490,19 @@ mod tests {
         assert_eq!(data_folder_name("doublecmd", false), "doublecmd-normal");
         assert_eq!(data_folder_name("TOTALCMD64", true), "totalcmd64-elevated");
         // Different programs and elevation never share a folder.
-        assert_ne!(data_folder_name("doublecmd", false), data_folder_name("TOTALCMD64", false));
-        assert_ne!(data_folder_name("doublecmd", false), data_folder_name("doublecmd", true));
+        assert_ne!(
+            data_folder_name("doublecmd", false),
+            data_folder_name("TOTALCMD64", false)
+        );
+        assert_ne!(
+            data_folder_name("doublecmd", false),
+            data_folder_name("doublecmd", true)
+        );
         // Only safe characters end up in the folder name.
-        assert_eq!(data_folder_name("Double Commander", false), "double_commander-normal");
+        assert_eq!(
+            data_folder_name("Double Commander", false),
+            "double_commander-normal"
+        );
         assert_eq!(data_folder_name("a.b\\c:d", true), "a_b_c_d-elevated");
     }
 
@@ -454,9 +510,16 @@ mod tests {
     fn test_data_folder_is_in_local_app_data_for_this_program() {
         let folder = webview2_data_folder().expect("data folder");
         let local = local_app_data_folder().expect("local app data");
-        assert!(folder.starts_with(local.join(APP_FOLDER_NAME).join("WebView2")), "{}", folder.display());
+        assert!(
+            folder.starts_with(local.join(APP_FOLDER_NAME).join("WebView2")),
+            "{}",
+            folder.display()
+        );
         let name = folder.file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.ends_with("-normal") || name.ends_with("-elevated"), "{name}");
+        assert!(
+            name.ends_with("-normal") || name.ends_with("-elevated"),
+            "{name}"
+        );
     }
 
     /// A fresh folder for one test, removed afterwards.
@@ -489,14 +552,21 @@ mod tests {
         write_dword_in(&store, ZOOM, 125).unwrap();
         assert_eq!(read_dword_in(&store, ZOOM), Some(125));
         let text = std::fs::read_to_string(dir.0.join("marc-lister.ini")).unwrap();
-        assert!(text.contains("[MARC Lister]") && text.contains("Zoom=125"), "{text:?}");
+        assert!(
+            text.contains("[MARC Lister]") && text.contains("Zoom=125"),
+            "{text:?}"
+        );
     }
 
     #[test]
     fn test_ini_store_ignores_other_sections_and_bad_values() {
         let dir = TempFolder::new("sections");
         let path = dir.0.join("marc-lister.ini");
-        std::fs::write(&path, "[Other]\r\nZoom=200\r\n[MARC Lister]\r\nZoom=abc\r\n").unwrap();
+        std::fs::write(
+            &path,
+            "[Other]\r\nZoom=200\r\n[MARC Lister]\r\nZoom=abc\r\n",
+        )
+        .unwrap();
         let store = Store::Ini(path);
         assert_eq!(read_dword_in(&store, ZOOM), None);
     }
@@ -505,11 +575,17 @@ mod tests {
     fn test_unusable_ini_folder_cannot_store() {
         let missing = std::env::temp_dir().join("marc-lister-settings-test-does-not-exist");
         let store = ini_store_for(&missing);
-        assert!(matches!(&store, Store::Unavailable(reason) if reason.contains("was not found")), "{store:?}");
+        assert!(
+            matches!(&store, Store::Unavailable(reason) if reason.contains("was not found")),
+            "{store:?}"
+        );
         assert_eq!(read_dword_in(&store, ZOOM), None);
         let err = write_dword_in(&store, ZOOM, 1).unwrap_err();
         assert!(err.contains("was not found"), "{err}");
-        assert!(matches!(ini_store_for(Path::new("")), Store::Unavailable(_)));
+        assert!(matches!(
+            ini_store_for(Path::new("")),
+            Store::Unavailable(_)
+        ));
     }
 
     // #16: the zoom is saved in the plugin's store; a value that isn't one of
@@ -536,7 +612,11 @@ mod tests {
     fn test_font_settings_round_trip() {
         let dir = TempFolder::new("fonts");
         let store = ini_store_for(&dir.0);
-        assert_eq!(font_settings_in(&store), (FontSettings::default(), vec![]), "nothing saved yet");
+        assert_eq!(
+            font_settings_in(&store),
+            (FontSettings::default(), vec![]),
+            "nothing saved yet"
+        );
         let fonts = FontSettings {
             text_font: "Georgia".into(),
             text_size: 17,
@@ -545,7 +625,12 @@ mod tests {
         assert!(set_font_settings_in(&store, &fonts).is_empty());
         assert_eq!(font_settings_in(&store), (fonts, vec![]));
         let text = std::fs::read_to_string(dir.0.join("marc-lister.ini")).unwrap();
-        assert!(text.contains("TextFont=Georgia") && text.contains("TextSize=17") && text.contains("HeadingFont="), "{text:?}");
+        assert!(
+            text.contains("TextFont=Georgia")
+                && text.contains("TextSize=17")
+                && text.contains("HeadingFont="),
+            "{text:?}"
+        );
     }
 
     // A value edited by hand that could break out of the page's CSS, or a
@@ -554,7 +639,11 @@ mod tests {
     fn test_invalid_saved_fonts_are_not_used_and_noted() {
         let dir = TempFolder::new("badfonts");
         let path = dir.0.join("marc-lister.ini");
-        std::fs::write(&path, "[MARC Lister]\r\nTextFont=x\"; } body { display:none\r\nTextSize=400\r\n").unwrap();
+        std::fs::write(
+            &path,
+            "[MARC Lister]\r\nTextFont=x\"; } body { display:none\r\nTextSize=400\r\n",
+        )
+        .unwrap();
         let (fonts, notes) = font_settings_in(&Store::Ini(path));
         assert_eq!(fonts.text_font, "");
         assert_eq!(fonts.text_size, crate::html::templates::DEFAULT_TEXT_SIZE);
@@ -563,10 +652,32 @@ mod tests {
 
     #[test]
     fn test_font_names_and_sizes() {
-        for ok in ["Segoe UI", "Cascadia Code", "Times New Roman", "MS Gothic", "Bahnschrift SemiBold", "Noto Sans CJK JP", "メイリオ", "Courier 10 Pitch", "A&B (x)"] {
+        for ok in [
+            "Segoe UI",
+            "Cascadia Code",
+            "Times New Roman",
+            "MS Gothic",
+            "Bahnschrift SemiBold",
+            "Noto Sans CJK JP",
+            "メイリオ",
+            "Courier 10 Pitch",
+            "A&B (x)",
+        ] {
             assert!(is_font_name(ok), "{ok}");
         }
-        for bad in ["", " Arial", "Arial ", "a\"b", "a;b", "a{b", "a<b", "a\\b", "a/b", "a\nb", &"x".repeat(65)] {
+        for bad in [
+            "",
+            " Arial",
+            "Arial ",
+            "a\"b",
+            "a;b",
+            "a{b",
+            "a<b",
+            "a\\b",
+            "a/b",
+            "a\nb",
+            &"x".repeat(65),
+        ] {
             assert!(!is_font_name(bad), "{bad:?}");
         }
         assert!(is_font_size(8) && is_font_size(48) && !is_font_size(7) && !is_font_size(49));
@@ -604,7 +715,11 @@ mod tests {
     fn test_theme_is_stored_and_unknown_values_are_noted() {
         let dir = TempFolder::new("theme");
         let store = ini_store_for(&dir.0);
-        assert_eq!(theme_in(&store), (Theme::Automatic, None), "nothing saved yet");
+        assert_eq!(
+            theme_in(&store),
+            (Theme::Automatic, None),
+            "nothing saved yet"
+        );
         set_theme_in(&store, Theme::Dark).unwrap();
         assert_eq!(theme_in(&store), (Theme::Dark, None));
         let text = std::fs::read_to_string(dir.0.join("marc-lister.ini")).unwrap();
@@ -615,7 +730,10 @@ mod tests {
         assert!(note.unwrap().contains("purple"));
         let unavailable = Store::Unavailable("no settings folder".to_string());
         assert_eq!(theme_in(&unavailable), (Theme::Automatic, None));
-        assert_eq!(set_theme_in(&unavailable, Theme::Light).unwrap_err(), "no settings folder");
+        assert_eq!(
+            set_theme_in(&unavailable, Theme::Light).unwrap_err(),
+            "no settings folder"
+        );
     }
 
     // A failed save is reported once per run, not for every zoom step.
@@ -623,7 +741,10 @@ mod tests {
     fn test_zoom_save_error_is_reported_once() {
         let store = Store::Unavailable("no settings folder".to_string());
         let failed = AtomicBool::new(false);
-        assert_eq!(save_zoom_in(&store, 110, &failed).as_deref(), Some("no settings folder"));
+        assert_eq!(
+            save_zoom_in(&store, 110, &failed).as_deref(),
+            Some("no settings folder")
+        );
         assert_eq!(save_zoom_in(&store, 125, &failed), None);
         assert_eq!(zoom_in(&store), 100);
     }

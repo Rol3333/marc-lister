@@ -52,7 +52,10 @@ use windows::core::{Interface, PCWSTR};
 const WINDOW_CLASS_PREFIX: &str = "MarcListerWebView2Host";
 
 fn window_class_name() -> U16CString {
-    let unique = format!("{}_{}", WINDOW_CLASS_PREFIX, window_proc as *const () as usize);
+    let unique = format!(
+        "{}_{}",
+        WINDOW_CLASS_PREFIX, window_proc as *const () as usize
+    );
     U16CString::from_str(&unique).unwrap()
 }
 
@@ -251,8 +254,12 @@ fn download_gate(hwnd: HWND, file_path: &Path) -> Option<crate::zone::Mark> {
         return None;
     }
     let mark = crate::zone::mark_of_the_web(file_path)?;
-    let opened = DOCUMENT_CHOICES
-        .with(|c| c.borrow_mut().entry(hwnd.0 as isize).or_default().opened_download(file_path));
+    let opened = DOCUMENT_CHOICES.with(|c| {
+        c.borrow_mut()
+            .entry(hwnd.0 as isize)
+            .or_default()
+            .opened_download(file_path)
+    });
     (!opened).then_some(mark)
 }
 
@@ -276,7 +283,10 @@ fn create_virtual_resource_response(
         let (html_body, bars) = if let Some(mark) = download_gate(hwnd, file_path) {
             // Downloaded from the internet (#24): nothing from the document
             // is shown until the user chooses to open it.
-            let gate = crate::html::templates::download_gate_html(&file_path.display().to_string(), mark.host_url.as_deref());
+            let gate = crate::html::templates::download_gate_html(
+                &file_path.display().to_string(),
+                mark.host_url.as_deref(),
+            );
             (gate, vec![crate::html::templates::download_gate_bar()])
         } else {
             match crate::files::read_bytes(file_path) {
@@ -289,7 +299,10 @@ fn create_virtual_resource_response(
                         if crate::vpath::on_network(file_path, crate::vpath::drive_kind) {
                             all.remove(&(hwnd.0 as isize));
                         } else {
-                            all.insert(hwnd.0 as isize, crate::watch::Watch::new(file_path, crate::watch::stamp(file_path)));
+                            all.insert(
+                                hwnd.0 as isize,
+                                crate::watch::Watch::new(file_path, crate::watch::stamp(file_path)),
+                            );
                         }
                     });
                     // Index the file, parse the requested record (clamped:
@@ -306,7 +319,8 @@ fn create_virtual_resource_response(
                     } else {
                         let count = index.len();
                         let number = record.min(count.saturating_sub(1));
-                        CURRENT_RECORDS.with(|r| r.borrow_mut().insert(hwnd.0 as isize, (number, count)));
+                        CURRENT_RECORDS
+                            .with(|r| r.borrow_mut().insert(hwnd.0 as isize, (number, count)));
                         match index.parse_at(&bytes, number) {
                             Ok(record) => {
                                 let walk_warnings: Vec<crate::marc::ParseWarning> = index
@@ -325,23 +339,23 @@ fn create_virtual_resource_response(
                                 )
                             }
                             Err(e) => crate::html::render::parse_error_page(
-                                &path_text,
-                                &e,
-                                &bytes,
-                                number,
-                                count,
+                                &path_text, &e, &bytes, number, count,
                             ),
                         }
                     };
                     (page, Vec::new())
                 }
                 Err(reason) => (
-                    crate::html::templates::read_error_html(&file_path.display().to_string(), &reason),
+                    crate::html::templates::read_error_html(
+                        &file_path.display().to_string(),
+                        &reason,
+                    ),
                     Vec::new(),
                 ),
             }
         };
-        let full_html = crate::html::templates::wrap_html(&html_body, dark_mode, &bars, &page_look());
+        let full_html =
+            crate::html::templates::wrap_html(&html_body, dark_mode, &bars, &page_look());
         PAGE_BARS.with(|b| b.borrow_mut().insert(hwnd.0 as isize, bars));
         create_web_resource_response(
             environment,
@@ -464,10 +478,16 @@ fn init_webview2_sync(hwnd: HWND, html: &str) -> windows::core::Result<()> {
                         match controller.cast::<ICoreWebView2Controller4>() {
                             Ok(controller4) => {
                                 if let Err(e) = controller4.SetAllowExternalDrop(false) {
-                                    log_debug(&format!("SetAllowExternalDrop(false) failed: {}", e.message()));
+                                    log_debug(&format!(
+                                        "SetAllowExternalDrop(false) failed: {}",
+                                        e.message()
+                                    ));
                                 }
                             }
-                            Err(e) => log_debug(&format!("ICoreWebView2Controller4 not available: {}", e.message())),
+                            Err(e) => log_debug(&format!(
+                                "ICoreWebView2Controller4 not available: {}",
+                                e.message()
+                            )),
                         }
 
                         // Get webview
@@ -517,17 +537,25 @@ fn init_webview2_sync(hwnd: HWND, html: &str) -> windows::core::Result<()> {
                                                     if !is_internal_virtual_url(&uri) {
                                                         let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
                                                         let _ = args.ResourceContext(&mut context);
-                                                        log_debug(&format!("resource request: {uri} (context {})", context.0));
+                                                        log_debug(&format!(
+                                                            "resource request: {uri} (context {})",
+                                                            context.0
+                                                        ));
                                                     }
-                                                    let response = if is_internal_virtual_url(&uri) {
+                                                    let response = if is_internal_virtual_url(&uri)
+                                                    {
                                                         create_response_for_virtual_url(
                                                             hwnd,
                                                             &resource_environment,
                                                             &uri,
                                                         )
                                                     } else {
-                                                        log_debug(&format!("blocked request to {uri}"));
-                                                        create_blocked_response(&resource_environment)
+                                                        log_debug(&format!(
+                                                            "blocked request to {uri}"
+                                                        ));
+                                                        create_blocked_response(
+                                                            &resource_environment,
+                                                        )
                                                     };
                                                     if let Some(response) = response {
                                                         let _ = args.SetResponse(&response);
@@ -549,7 +577,12 @@ fn init_webview2_sync(hwnd: HWND, html: &str) -> windows::core::Result<()> {
                                 Box::new(move |_webview, args| {
                                     crate::linkstatus::hide(hwnd);
                                     // A message shown on the page leaves with it.
-                                    MESSAGES.with(|m| { if let Some(p) = m.borrow_mut().get_mut(&(hwnd.0 as isize)) { p.page_left(); } });
+                                    MESSAGES.with(|m| {
+                                        if let Some(p) = m.borrow_mut().get_mut(&(hwnd.0 as isize))
+                                        {
+                                            p.page_left();
+                                        }
+                                    });
                                     if let Some(args) = args {
                                         let mut uri_ptr: windows::core::PWSTR =
                                             windows::core::PWSTR::null();
@@ -560,7 +593,11 @@ fn init_webview2_sync(hwnd: HWND, html: &str) -> windows::core::Result<()> {
                                             windows::Win32::System::Com::CoTaskMemFree(Some(
                                                 uri_ptr.0 as *const _,
                                             ));
-                                            log_debug(&format!("navigation starting: {uri} ({:?}, user={})", navigation_kind(&args), user_initiated.as_bool()));
+                                            log_debug(&format!(
+                                                "navigation starting: {uri} ({:?}, user={})",
+                                                navigation_kind(&args),
+                                                user_initiated.as_bool()
+                                            ));
                                             // Never opened elsewhere from here: WebView2 can call a
                                             // navigation the document started itself (<meta refresh>,
                                             // S5) user-initiated. Clicked links reach the link policy
@@ -569,7 +606,11 @@ fn init_webview2_sync(hwnd: HWND, html: &str) -> windows::core::Result<()> {
                                                 let _ = args.SetCancel(true);
                                                 log_debug(&format!("blocked navigation to {uri}"));
                                             } else if crate::vpath::is_document_origin(&uri) {
-                                                document_navigation(hwnd, navigation_kind(&args), &uri);
+                                                document_navigation(
+                                                    hwnd,
+                                                    navigation_kind(&args),
+                                                    &uri,
+                                                );
                                             }
                                         } else {
                                             let _ = args.SetCancel(true);
@@ -583,29 +624,40 @@ fn init_webview2_sync(hwnd: HWND, html: &str) -> windows::core::Result<()> {
 
                             // Debug log: where each navigation ended up (to trace a
                             // cancelled navigation that still loaded, attack case S5).
-                            let completed_handler = webview2_com::NavigationCompletedEventHandler::create(
-                                Box::new(move |webview, args| {
-                                    let mut success = windows::core::BOOL(0);
-                                    let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
-                                    if let Some(args) = args {
-                                        let _ = args.IsSuccess(&mut success);
-                                        let _ = args.WebErrorStatus(&mut status);
-                                    }
-                                    let mut source = windows::core::PWSTR::null();
-                                    let source = match webview {
-                                        Some(w) if w.Source(&mut source).is_ok() && !source.is_null() => {
-                                            let s = source.to_string().unwrap_or_default();
-                                            windows::Win32::System::Com::CoTaskMemFree(Some(source.0 as *const _));
-                                            s
+                            let completed_handler =
+                                webview2_com::NavigationCompletedEventHandler::create(Box::new(
+                                    move |webview, args| {
+                                        let mut success = windows::core::BOOL(0);
+                                        let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
+                                        if let Some(args) = args {
+                                            let _ = args.IsSuccess(&mut success);
+                                            let _ = args.WebErrorStatus(&mut status);
                                         }
-                                        _ => String::new(),
-                                    };
-                                    log_debug(&format!("navigation completed: success={} status={} source={source}", success.as_bool(), status.0));
-                                    Ok(())
-                                }),
-                            );
+                                        let mut source = windows::core::PWSTR::null();
+                                        let source = match webview {
+                                            Some(w)
+                                                if w.Source(&mut source).is_ok()
+                                                    && !source.is_null() =>
+                                            {
+                                                let s = source.to_string().unwrap_or_default();
+                                                windows::Win32::System::Com::CoTaskMemFree(Some(
+                                                    source.0 as *const _,
+                                                ));
+                                                s
+                                            }
+                                            _ => String::new(),
+                                        };
+                                        log_debug(&format!(
+                                            "navigation completed: success={} status={} source={source}",
+                                            success.as_bool(),
+                                            status.0
+                                        ));
+                                        Ok(())
+                                    },
+                                ));
                             let mut completed_token: i64 = 0;
-                            let _ = webview.add_NavigationCompleted(&completed_handler, &mut completed_token);
+                            let _ = webview
+                                .add_NavigationCompleted(&completed_handler, &mut completed_token);
 
                             // Back is possible or not any more: tell the page (#46).
                             let history_handler = webview2_com::HistoryChangedEventHandler::create(
@@ -615,7 +667,8 @@ fn init_webview2_sync(hwnd: HWND, html: &str) -> windows::core::Result<()> {
                                 }),
                             );
                             let mut history_token: i64 = 0;
-                            let _ = webview.add_HistoryChanged(&history_handler, &mut history_token);
+                            let _ =
+                                webview.add_HistoryChanged(&history_handler, &mut history_token);
 
                             // No new windows, and nothing opened from here (see S5 at
                             // NavigationStarting): a link opened with Shift+click or the
@@ -655,14 +708,17 @@ fn init_webview2_sync(hwnd: HWND, html: &str) -> windows::core::Result<()> {
                                 webview2_com::PermissionRequestedEventHandler::create(Box::new(
                                     |_webview, args| {
                                         if let Some(args) = args {
-                                            let _ = args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY);
+                                            let _ =
+                                                args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY);
                                         }
                                         Ok(())
                                     },
                                 ));
                             let mut permission_token: i64 = 0;
-                            let _ = webview
-                                .add_PermissionRequested(&permission_handler, &mut permission_token);
+                            let _ = webview.add_PermissionRequested(
+                                &permission_handler,
+                                &mut permission_token,
+                            );
 
                             if let Some(current_file) =
                                 CURRENT_FILES.with(|f| f.borrow().get(&(hwnd.0 as isize)).cloned())
@@ -674,19 +730,23 @@ fn init_webview2_sync(hwnd: HWND, html: &str) -> windows::core::Result<()> {
                                     // #53: a page that says why, never an empty window.
                                     let dark = dark_mode(hwnd);
                                     let notice = crate::html::templates::wrap_html(
-                                        &crate::html::templates::notice_html("MARC Lister cannot show this file", &current_file, crate::html::templates::NO_ADDRESS),
+                                        &crate::html::templates::notice_html(
+                                            "MARC Lister cannot show this file",
+                                            &current_file,
+                                            crate::html::templates::NO_ADDRESS,
+                                        ),
                                         dark,
                                         &[],
                                         &page_look(),
                                     );
                                     let notice_wide = pwstr_from_str(&notice);
-                                    EXPECT_STRING_PAGE.with(|e| e.borrow_mut().insert(hwnd.0 as isize));
+                                    EXPECT_STRING_PAGE
+                                        .with(|e| e.borrow_mut().insert(hwnd.0 as isize));
                                     let _ = webview.NavigateToString(PCWSTR(notice_wide.as_ptr()));
                                 }
                             } else {
                                 let html_wide = pwstr_from_str(&html_for_nav);
-                                EXPECT_STRING_PAGE
-                                    .with(|e| e.borrow_mut().insert(hwnd.0 as isize));
+                                EXPECT_STRING_PAGE.with(|e| e.borrow_mut().insert(hwnd.0 as isize));
                                 let _ = webview.NavigateToString(PCWSTR(html_wide.as_ptr()));
                             }
 
@@ -720,7 +780,9 @@ fn init_webview2_sync(hwnd: HWND, html: &str) -> windows::core::Result<()> {
                                             windows::Win32::System::Com::CoTaskMemFree(Some(
                                                 message_ptr.0 as *const _,
                                             ));
-                                            if let Some(msg) = crate::links::parse_page_message(&json) {
+                                            if let Some(msg) =
+                                                crate::links::parse_page_message(&json)
+                                            {
                                                 handle_page_message(viewer_hwnd, &source, &msg);
                                             }
                                         }
@@ -740,7 +802,12 @@ fn init_webview2_sync(hwnd: HWND, html: &str) -> windows::core::Result<()> {
                                 move || PANEL_OPEN.with(|p| p.borrow().contains(&key)),
                                 move |request| {
                                     PENDING_MENU.with(|m| m.borrow_mut().insert(key, request));
-                                    let _ = PostMessageW(Some(menu_host), WM_MARCLISTER_MENU, WPARAM(0), LPARAM(0));
+                                    let _ = PostMessageW(
+                                        Some(menu_host),
+                                        WM_MARCLISTER_MENU,
+                                        WPARAM(0),
+                                        LPARAM(0),
+                                    );
                                 },
                             ) {
                                 // Without it, no menu at all rather than WebView2's (Inspect, Save as).
@@ -969,14 +1036,18 @@ pub fn execute_script(hwnd: HWND, script: &str) {
 /// `timeout`.
 pub fn execute_script_sync(hwnd: HWND, script: &str, timeout: Duration) -> Option<String> {
     let webview = CONTROLLERS.with(|c| {
-        c.borrow().get(&(hwnd.0 as isize)).and_then(|controller| unsafe { controller.CoreWebView2() }.ok())
+        c.borrow()
+            .get(&(hwnd.0 as isize))
+            .and_then(|controller| unsafe { controller.CoreWebView2() }.ok())
     })?;
     let result: Rc<RefCell<Option<Option<String>>>> = Rc::new(RefCell::new(None));
     let done = result.clone();
-    let handler = webview2_com::ExecuteScriptCompletedHandler::create(Box::new(move |error, json: String| {
-        *done.borrow_mut() = Some(error.ok().map(|_| json));
-        Ok(())
-    }));
+    let handler = webview2_com::ExecuteScriptCompletedHandler::create(Box::new(
+        move |error, json: String| {
+            *done.borrow_mut() = Some(error.ok().map(|_| json));
+            Ok(())
+        },
+    ));
     let script_wide = pwstr_from_str(script);
     if unsafe { webview.ExecuteScript(PCWSTR(script_wide.as_ptr()), &handler) }.is_err() {
         return None;
@@ -1008,12 +1079,17 @@ pub fn execute_script_sync(hwnd: HWND, script: &str, timeout: Duration) -> Optio
 /// WebView2's print dialog (#59): printer choice and preview.
 pub fn show_print_ui(hwnd: HWND) -> Result<(), String> {
     let webview = CONTROLLERS
-        .with(|c| c.borrow().get(&(hwnd.0 as isize)).and_then(|controller| unsafe { controller.CoreWebView2() }.ok()))
+        .with(|c| {
+            c.borrow()
+                .get(&(hwnd.0 as isize))
+                .and_then(|controller| unsafe { controller.CoreWebView2() }.ok())
+        })
         .ok_or_else(|| "the document is not shown".to_string())?;
-    let webview16: ICoreWebView2_16 = webview
-        .cast()
-        .map_err(|_| "this version of the WebView2 Runtime cannot print; please update it".to_string())?;
-    unsafe { webview16.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER) }.map_err(|e| e.message().to_string())
+    let webview16: ICoreWebView2_16 = webview.cast().map_err(|_| {
+        "this version of the WebView2 Runtime cannot print; please update it".to_string()
+    })?;
+    unsafe { webview16.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER) }
+        .map_err(|e| e.message().to_string())
 }
 
 fn resize_webview(hwnd: HWND) {
@@ -1081,7 +1157,8 @@ fn resolve_virtual_url(hwnd: HWND, url: &str) -> Option<String> {
     CURRENT_FILES.with(|f| {
         let files = f.borrow();
         let current = files.get(&(hwnd.0 as isize))?;
-        crate::vpath::resolve(url, Path::new(current)).map(|path| path.to_string_lossy().into_owned())
+        crate::vpath::resolve(url, Path::new(current))
+            .map(|path| path.to_string_lossy().into_owned())
     })
 }
 
@@ -1099,15 +1176,25 @@ fn create_response_for_virtual_url(
         return create_not_found_response(environment);
     }
 
-    create_virtual_resource_response(hwnd, environment, file_path, dark_mode(hwnd), record_param(url))
+    create_virtual_resource_response(
+        hwnd,
+        environment,
+        file_path,
+        dark_mode(hwnd),
+        record_param(url),
+    )
 }
 
 /// Send a message to this viewer's page (`PostWebMessageAsJson`).
 /// Returns whether it could be sent.
 fn post_to_page(hwnd: HWND, json: &str) -> bool {
     CONTROLLERS.with(|c| {
-        let Some(controller) = c.borrow().get(&(hwnd.0 as isize)).cloned() else { return false };
-        let Ok(webview) = (unsafe { controller.CoreWebView2() }) else { return false };
+        let Some(controller) = c.borrow().get(&(hwnd.0 as isize)).cloned() else {
+            return false;
+        };
+        let Ok(webview) = (unsafe { controller.CoreWebView2() }) else {
+            return false;
+        };
         let wide: Vec<u16> = json.encode_utf16().chain(std::iter::once(0)).collect();
         unsafe { webview.PostWebMessageAsJson(PCWSTR(wide.as_ptr())) }.is_ok()
     })
@@ -1117,7 +1204,17 @@ fn post_to_page(hwnd: HWND, json: &str) -> bool {
 fn open_settings(hwnd: HWND) {
     let dark = dark_mode(hwnd);
     let (page, notes) = crate::settings_page::current(true);
-    post_to_page(hwnd, &crate::settings_page::show_message(&page, &notes, &crate::fonts::installed(), true, dark, tc_dark_mode(hwnd)));
+    post_to_page(
+        hwnd,
+        &crate::settings_page::show_message(
+            &page,
+            &notes,
+            &crate::fonts::installed(),
+            true,
+            dark,
+            tc_dark_mode(hwnd),
+        ),
+    );
 }
 
 /// F1 or the menu (#59): the page shows the plugin's keys.
@@ -1154,7 +1251,11 @@ fn navigate_record(hwnd: HWND, direction: &str) {
     let Some(url) = virtual_url_for_file(Path::new(&file)) else {
         return;
     };
-    let url = if target == 0 { url } else { format!("{url}?record={target}") };
+    let url = if target == 0 {
+        url
+    } else {
+        format!("{url}?record={target}")
+    };
     CONTROLLERS.with(|c| {
         if let Some(controller) = c.borrow().get(&key) {
             if let Ok(webview) = unsafe { controller.CoreWebView2() } {
@@ -1169,7 +1270,8 @@ fn navigate_record(hwnd: HWND, direction: &str) {
 fn post_key_to_lister(hwnd: HWND, vk: u16) {
     if let Ok(lister) = unsafe { GetParent(hwnd) } {
         if !lister.is_invalid() {
-            let _ = unsafe { PostMessageW(Some(lister), WM_KEYDOWN, WPARAM(vk as usize), LPARAM(0)) };
+            let _ =
+                unsafe { PostMessageW(Some(lister), WM_KEYDOWN, WPARAM(vk as usize), LPARAM(0)) };
         }
     }
 }
@@ -1177,8 +1279,16 @@ fn post_key_to_lister(hwnd: HWND, vk: u16) {
 /// The right-click menu (#59), shown outside the WebView2 event that
 /// reported the click.
 fn show_context_menu(hwnd: HWND) {
-    let Some(request) = PENDING_MENU.with(|m| m.borrow_mut().remove(&(hwnd.0 as isize))) else { return };
-    let items = crate::shortcuts::menu_items(request.link.is_some(), request.has_selection, can_go(hwnd), crate::settings::zoom(), true);
+    let Some(request) = PENDING_MENU.with(|m| m.borrow_mut().remove(&(hwnd.0 as isize))) else {
+        return;
+    };
+    let items = crate::shortcuts::menu_items(
+        request.link.is_some(),
+        request.has_selection,
+        can_go(hwnd),
+        crate::settings::zoom(),
+        true,
+    );
     if let Some(command) = crate::contextmenu::show(hwnd, request.screen, &items) {
         run_menu_command(hwnd, command, request.link.as_deref());
     }
@@ -1199,7 +1309,9 @@ fn run_menu_command(hwnd: HWND, command: crate::shortcuts::MenuCommand, link: Op
                 |u| resolve_virtual_url(hwnd, u).map(std::path::PathBuf::from),
                 not_on_a_network,
             );
-            if let Err(e) = crate::clipboard::set_text(hwnd, &crate::linkstatus::describe_url(url, "", &action)) {
+            if let Err(e) =
+                crate::clipboard::set_text(hwnd, &crate::linkstatus::describe_url(url, "", &action))
+            {
                 show_error(hwnd, &format!("Could not copy the link address:\n\n{e}"));
             }
         }
@@ -1234,8 +1346,9 @@ fn not_on_a_network(_path: &Path) -> Option<String> {
 /// its bars follow the new settings.
 fn save_settings(hwnd: HWND, msg: &HashMap<String, String>) {
     let saved_fonts = crate::settings::font_settings().0;
-    let result = crate::settings_page::parse_save(msg, true, &crate::fonts::installed(), &saved_fonts)
-        .and_then(|page| crate::settings_page::save(&page));
+    let result =
+        crate::settings_page::parse_save(msg, true, &crate::fonts::installed(), &saved_fonts)
+            .and_then(|page| crate::settings_page::save(&page));
     match result {
         Ok(()) => {
             post_to_page(hwnd, &crate::settings_page::saved_message());
@@ -1252,14 +1365,20 @@ fn save_settings(hwnd: HWND, msg: &HashMap<String, String>) {
 
 /// How MARC Lister's pages look now (#16).
 fn page_look() -> crate::html::templates::PageLook {
-    crate::html::templates::PageLook { zoom: crate::settings::zoom(), fonts: crate::settings::font_settings().0 }
+    crate::html::templates::PageLook {
+        zoom: crate::settings::zoom(),
+        fonts: crate::settings::font_settings().0,
+    }
 }
 
 /// Ctrl+wheel, Ctrl+Plus/Minus/0 on the page (#16): the next zoom step is
 /// used for this page and every following one (in all Lister windows), and
 /// saved.
 fn handle_zoom(hwnd: HWND, direction: &str) {
-    let Some(percent) = crate::html::templates::next_zoom(crate::settings::zoom(), direction) else { return };
+    let Some(percent) = crate::html::templates::next_zoom(crate::settings::zoom(), direction)
+    else {
+        return;
+    };
     let save_error = crate::settings::set_zoom(percent);
     CONTROLLERS.with(|c| {
         if let Some(controller) = c.borrow().get(&(hwnd.0 as isize)) {
@@ -1273,7 +1392,12 @@ fn handle_zoom(hwnd: HWND, direction: &str) {
         }
     });
     if let Some(e) = save_error {
-        show_error(hwnd, &format!("Could not save the zoom level:\n\n{e}\n\nThe zoom applies until the file manager is closed."));
+        show_error(
+            hwnd,
+            &format!(
+                "Could not save the zoom level:\n\n{e}\n\nThe zoom applies until the file manager is closed."
+            ),
+        );
     }
 }
 
@@ -1289,7 +1413,9 @@ fn is_internal_virtual_url(url: &str) -> bool {
 /// sites) is cancelled; a link the user clicked goes through `queue_link`.
 /// What kind of navigation WebView2 starts (new document, back/forward, reload).
 fn navigation_kind(args: &ICoreWebView2NavigationStartingEventArgs) -> crate::history::Kind {
-    let Ok(args3) = args.cast::<ICoreWebView2NavigationStartingEventArgs3>() else { return crate::history::Kind::New };
+    let Ok(args3) = args.cast::<ICoreWebView2NavigationStartingEventArgs3>() else {
+        return crate::history::Kind::New;
+    };
     let mut kind = COREWEBVIEW2_NAVIGATION_KIND::default();
     if unsafe { args3.NavigationKind(&mut kind) }.is_err() {
         return crate::history::Kind::New;
@@ -1310,10 +1436,15 @@ fn document_navigation(hwnd: HWND, kind: crate::history::Kind, uri: &str) {
         h.borrow_mut()
             .entry(key)
             .or_default()
-            .navigate(kind, uri, |u| resolve_virtual_url(hwnd, u).map(std::path::PathBuf::from))
+            .navigate(kind, uri, |u| {
+                resolve_virtual_url(hwnd, u).map(std::path::PathBuf::from)
+            })
     });
     if let Some(path) = path {
-        CURRENT_FILES.with(|f| f.borrow_mut().insert(key, path.to_string_lossy().into_owned()));
+        CURRENT_FILES.with(|f| {
+            f.borrow_mut()
+                .insert(key, path.to_string_lossy().into_owned())
+        });
     }
 }
 
@@ -1322,7 +1453,10 @@ fn post_history(hwnd: HWND) {
     let key = hwnd.0 as isize;
     let can_go = can_go(hwnd);
     let previous = HISTORY.with(|h| h.borrow().get(&key).and_then(|h| h.previous_name()));
-    post_to_page(hwnd, &crate::history::history_message(can_go.back, previous.as_deref()));
+    post_to_page(
+        hwnd,
+        &crate::history::history_message(can_go.back, previous.as_deref()),
+    );
 }
 
 fn can_go(hwnd: HWND) -> crate::shortcuts::CanGo {
@@ -1335,7 +1469,10 @@ fn can_go(hwnd: HWND) -> crate::shortcuts::CanGo {
                 let _ = webview.CanGoBack(&mut back);
                 let _ = webview.CanGoForward(&mut forward);
             }
-            Some(crate::shortcuts::CanGo { back: back.as_bool(), forward: forward.as_bool() })
+            Some(crate::shortcuts::CanGo {
+                back: back.as_bool(),
+                forward: forward.as_bool(),
+            })
         })
         .unwrap_or_default()
 }
@@ -1345,7 +1482,13 @@ fn go(hwnd: HWND, back: bool) {
     CONTROLLERS.with(|c| {
         if let Some(controller) = c.borrow().get(&(hwnd.0 as isize)) {
             if let Ok(webview) = unsafe { controller.CoreWebView2() } {
-                let _ = unsafe { if back { webview.GoBack() } else { webview.GoForward() } };
+                let _ = unsafe {
+                    if back {
+                        webview.GoBack()
+                    } else {
+                        webview.GoForward()
+                    }
+                };
             }
         }
     });
@@ -1389,9 +1532,11 @@ fn handle_queued_links(hwnd: HWND) {
             q.remove(pos).map(|(_, url, ctrl)| (url, ctrl))
         });
         let Some((url, ctrl)) = next else { break };
-        let action = crate::links::classify_url(&url, |u| {
-            resolve_virtual_url(hwnd, u).map(std::path::PathBuf::from)
-        }, not_on_a_network);
+        let action = crate::links::classify_url(
+            &url,
+            |u| resolve_virtual_url(hwnd, u).map(std::path::PathBuf::from),
+            not_on_a_network,
+        );
         crate::links::perform(
             action,
             ctrl,
@@ -1410,7 +1555,11 @@ fn handle_page_message(hwnd: HWND, source: &str, msg: &HashMap<String, String>) 
         // policy decides; `ctrl` for Ctrl+click.
         Some("openLink") => {
             if let Some(url) = msg.get("url") {
-                queue_link(hwnd, url.clone(), msg.get("ctrl").map(String::as_str) == Some("true"));
+                queue_link(
+                    hwnd,
+                    url.clone(),
+                    msg.get("ctrl").map(String::as_str) == Some("true"),
+                );
             }
         }
         Some("messageShown") | Some("messageChoice") => handle_message_reply(hwnd, msg),
@@ -1419,7 +1568,11 @@ fn handle_page_message(hwnd: HWND, source: &str, msg: &HashMap<String, String>) 
         Some("historyStatus") => post_history(hwnd),
         Some("panel") => PANEL_OPEN.with(|p| {
             let key = hwnd.0 as isize;
-            if msg.get("open").map(String::as_str) == Some("true") { p.borrow_mut().insert(key); } else { p.borrow_mut().remove(&key); }
+            if msg.get("open").map(String::as_str) == Some("true") {
+                p.borrow_mut().insert(key);
+            } else {
+                p.borrow_mut().remove(&key);
+            }
         }),
         Some("listerKey") => {
             if let Some(vk) = msg.get("key").and_then(|k| crate::shortcuts::lister_key(k)) {
@@ -1437,12 +1590,18 @@ fn handle_page_message(hwnd: HWND, source: &str, msg: &HashMap<String, String>) 
         Some("hoverLink") => match msg.get("url").filter(|u| !u.is_empty()) {
             None => crate::linkstatus::hide(hwnd),
             Some(url) => {
-                let action = crate::links::classify_url(url, |u| {
-                    resolve_virtual_url(hwnd, u).map(std::path::PathBuf::from)
-                }, not_on_a_network);
+                let action = crate::links::classify_url(
+                    url,
+                    |u| resolve_virtual_url(hwnd, u).map(std::path::PathBuf::from),
+                    not_on_a_network,
+                );
                 let href = msg.get("href").map(String::as_str).unwrap_or_default();
                 let dark = dark_mode(hwnd);
-                crate::linkstatus::show(hwnd, &crate::linkstatus::describe_url(url, href, &action), dark);
+                crate::linkstatus::show(
+                    hwnd,
+                    &crate::linkstatus::describe_url(url, href, &action),
+                    dark,
+                );
             }
         },
         Some("zoom") => {
@@ -1451,14 +1610,18 @@ fn handle_page_message(hwnd: HWND, source: &str, msg: &HashMap<String, String>) 
             }
         }
         Some("bar") => {
-            let (Some(bar), Some(choice)) = (msg.get("bar"), msg.get("choice")) else { return };
+            let (Some(bar), Some(choice)) = (msg.get("bar"), msg.get("choice")) else {
+                return;
+            };
             let offered = PAGE_BARS.with(|b| {
-                b.borrow()
-                    .get(&(hwnd.0 as isize))
-                    .is_some_and(|bars| crate::html::templates::bar_choice_offered(bars, bar, choice))
+                b.borrow().get(&(hwnd.0 as isize)).is_some_and(|bars| {
+                    crate::html::templates::bar_choice_offered(bars, bar, choice)
+                })
             });
             if !offered {
-                log_debug(&format!("ignored answer to a bar not on this page: {bar} / {choice}"));
+                log_debug(&format!(
+                    "ignored answer to a bar not on this page: {bar} / {choice}"
+                ));
                 return;
             }
             if choice == crate::html::templates::CLOSE_CHOICE {
@@ -1491,8 +1654,12 @@ fn close_lister(hwnd: HWND) {
 fn handle_download_gate_choice(hwnd: HWND, choice: &str, document: &Path) {
     let result = match choice {
         "open" => {
-            DOCUMENT_CHOICES
-                .with(|c| c.borrow_mut().entry(hwnd.0 as isize).or_default().open_download(document));
+            DOCUMENT_CHOICES.with(|c| {
+                c.borrow_mut()
+                    .entry(hwnd.0 as isize)
+                    .or_default()
+                    .open_download(document)
+            });
             Ok(())
         }
         "unblock" => crate::zone::remove_mark(document)
@@ -1538,10 +1705,22 @@ const MESSAGE_CONFIRM_MS: u32 = 1500;
 /// window shows it instead, so it is never lost. `action` runs on "yes".
 fn tell(hwnd: HWND, message: crate::messages::Message, action: Option<crate::links::Confirmed>) {
     let key = hwnd.0 as isize;
-    let id = MESSAGES.with(|m| m.borrow_mut().entry(key).or_default().add(message.clone(), action));
+    let id = MESSAGES.with(|m| {
+        m.borrow_mut()
+            .entry(key)
+            .or_default()
+            .add(message.clone(), action)
+    });
     let dark = dark_mode(hwnd);
     if post_to_page(hwnd, &crate::messages::show_json(id, &message, dark)) {
-        unsafe { SetTimer(Some(hwnd), MESSAGE_TIMER + id as usize, MESSAGE_CONFIRM_MS, Some(message_not_confirmed)) };
+        unsafe {
+            SetTimer(
+                Some(hwnd),
+                MESSAGE_TIMER + id as usize,
+                MESSAGE_CONFIRM_MS,
+                Some(message_not_confirmed),
+            )
+        };
     } else {
         fall_back_to_message_box(hwnd, id);
     }
@@ -1553,7 +1732,11 @@ unsafe extern "system" fn message_not_confirmed(hwnd: HWND, _msg: u32, event: us
 }
 
 fn fall_back_to_message_box(hwnd: HWND, id: u64) {
-    let item = MESSAGES.with(|m| m.borrow_mut().get_mut(&(hwnd.0 as isize)).and_then(|p| p.not_shown(id)));
+    let item = MESSAGES.with(|m| {
+        m.borrow_mut()
+            .get_mut(&(hwnd.0 as isize))
+            .and_then(|p| p.not_shown(id))
+    });
     let Some(item) = item else { return };
     let message = &item.message;
     let icon = match message.tone {
@@ -1561,11 +1744,27 @@ fn fall_back_to_message_box(hwnd: HWND, id: u64) {
         crate::messages::Tone::Warning => MB_ICONWARNING,
         crate::messages::Tone::Error => MB_ICONERROR,
     };
-    let style = if message.is_question() { MB_YESNO | MB_DEFBUTTON2 | icon } else { MB_OK | icon };
-    let owner = unsafe { GetParent(hwnd) }.ok().filter(|p| !p.is_invalid()).unwrap_or(hwnd);
+    let style = if message.is_question() {
+        MB_YESNO | MB_DEFBUTTON2 | icon
+    } else {
+        MB_OK | icon
+    };
+    let owner = unsafe { GetParent(hwnd) }
+        .ok()
+        .filter(|p| !p.is_invalid())
+        .unwrap_or(hwnd);
     let text: Vec<u16> = format!("{}\0", message.text).encode_utf16().collect();
-    let title: Vec<u16> = format!("{}\0", crate::settings::APP_NAME).encode_utf16().collect();
-    let yes = unsafe { MessageBoxW(Some(owner), PCWSTR(text.as_ptr()), PCWSTR(title.as_ptr()), style) } == IDYES;
+    let title: Vec<u16> = format!("{}\0", crate::settings::APP_NAME)
+        .encode_utf16()
+        .collect();
+    let yes = unsafe {
+        MessageBoxW(
+            Some(owner),
+            PCWSTR(text.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            style,
+        )
+    } == IDYES;
     if yes {
         if let Some(action) = item.action {
             run_confirmed(hwnd, action);
@@ -1585,7 +1784,9 @@ fn run_confirmed(hwnd: HWND, action: crate::links::Confirmed) {
 
 /// The page confirmed or answered a message (`messageShown`, `messageChoice`).
 fn handle_message_reply(hwnd: HWND, msg: &HashMap<String, String>) {
-    let Some(id) = msg.get("id").and_then(|i| crate::messages::parse_id(i)) else { return };
+    let Some(id) = msg.get("id").and_then(|i| crate::messages::parse_id(i)) else {
+        return;
+    };
     let key = hwnd.0 as isize;
     match msg.get("type").map(String::as_str) {
         Some("messageShown") => {
@@ -1594,7 +1795,11 @@ fn handle_message_reply(hwnd: HWND, msg: &HashMap<String, String>) {
         }
         Some("messageChoice") => {
             let choice = msg.get("choice").map(String::as_str).unwrap_or_default();
-            let action = MESSAGES.with(|m| m.borrow_mut().get_mut(&key).and_then(|p| p.answer(id, choice)));
+            let action = MESSAGES.with(|m| {
+                m.borrow_mut()
+                    .get_mut(&key)
+                    .and_then(|p| p.answer(id, choice))
+            });
             if let Some(action) = action {
                 run_confirmed(hwnd, action);
             }
@@ -1677,7 +1882,11 @@ mod tests {
         }
         // Decoded once only: a double-encoded `\` is a literal name on the
         // document's own drive, never a separator.
-        assert_resolves(hwnd, "https://marc-lister.example/%255C%255Cserver%255Cshare%255Cx.png", r"C:\%5C%5Cserver%5Cshare%5Cx.png");
+        assert_resolves(
+            hwnd,
+            "https://marc-lister.example/%255C%255Cserver%255Cshare%255Cx.png",
+            r"C:\%5C%5Cserver%5Cshare%5Cx.png",
+        );
     }
 
     #[test]
@@ -1737,11 +1946,29 @@ mod tests {
     #[test]
     fn test_record_param() {
         assert_eq!(record_param("https://marc-lister.example/docs/a.mrc"), 0);
-        assert_eq!(record_param("https://marc-lister.example/docs/a.mrc?record=3"), 3);
-        assert_eq!(record_param("https://marc-lister.example/docs/a.mrc?record=0"), 0);
-        assert_eq!(record_param("https://marc-lister.example/docs/a.mrc?record=12&x=1"), 12);
-        assert_eq!(record_param("https://marc-lister.example/docs/a.mrc?record=abc"), 0);
-        assert_eq!(record_param("https://marc-lister.example/docs/a.mrc?record="), 0);
-        assert_eq!(record_param("https://marc-lister.example/docs/a.mrc?record=9#x"), 9);
+        assert_eq!(
+            record_param("https://marc-lister.example/docs/a.mrc?record=3"),
+            3
+        );
+        assert_eq!(
+            record_param("https://marc-lister.example/docs/a.mrc?record=0"),
+            0
+        );
+        assert_eq!(
+            record_param("https://marc-lister.example/docs/a.mrc?record=12&x=1"),
+            12
+        );
+        assert_eq!(
+            record_param("https://marc-lister.example/docs/a.mrc?record=abc"),
+            0
+        );
+        assert_eq!(
+            record_param("https://marc-lister.example/docs/a.mrc?record="),
+            0
+        );
+        assert_eq!(
+            record_param("https://marc-lister.example/docs/a.mrc?record=9#x"),
+            9
+        );
     }
 }

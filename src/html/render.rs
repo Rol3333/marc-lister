@@ -33,7 +33,10 @@ pub struct RenderOptions {
 
 impl Default for RenderOptions {
     fn default() -> Self {
-        RenderOptions { show_raw_view: true, field_descriptions: true }
+        RenderOptions {
+            show_raw_view: true,
+            field_descriptions: true,
+        }
     }
 }
 
@@ -173,7 +176,10 @@ pub fn tag_description(tag: &str) -> Option<&'static str> {
 fn marc008_labels(data: &str) -> Vec<(&'static str, String)> {
     let chars: Vec<char> = data.chars().collect();
     let slice = |from: usize, to: usize| -> String {
-        chars.get(from..to).map(|s| s.iter().collect()).unwrap_or_default()
+        chars
+            .get(from..to)
+            .map(|s| s.iter().collect())
+            .unwrap_or_default()
     };
     let mut labels = Vec::new();
     if !slice(0, 6).is_empty() {
@@ -209,7 +215,10 @@ fn marc008_labels(data: &str) -> Vec<(&'static str, String)> {
 
 /// The record's title line: 245$a (+ $b when present), or a fallback.
 fn title_line(record: &MarcRecord) -> String {
-    let title = record.subfield_values("245", 'a').first().map(|s| s.to_string());
+    let title = record
+        .subfield_values("245", 'a')
+        .first()
+        .map(|s| s.to_string());
     match title {
         Some(title) => match record.subfield_values("245", 'b').first() {
             Some(subtitle) => format!("{} {}", title, subtitle),
@@ -327,7 +336,11 @@ pub fn record_nav_html(record_number: usize, record_count: usize) -> String {
         return String::new();
     }
     let prev = if record_number == 0 { " disabled" } else { "" };
-    let next = if record_number + 1 >= record_count { " disabled" } else { "" };
+    let next = if record_number + 1 >= record_count {
+        " disabled"
+    } else {
+        ""
+    };
     format!(
         "<span id=\"marc-lister-recnav\" data-count=\"{record_count}\" \
          title=\"Record navigation: Shift+N / Shift+P\">\
@@ -386,9 +399,7 @@ pub fn record_page(
     }
     // Records the walk could not reach: the file ends early for the reader.
     if !file_errors.is_empty() {
-        body.push_str(
-            "<div class=\"marc-notice\"><strong>Reading stopped early:</strong><ul>",
-        );
+        body.push_str("<div class=\"marc-notice\"><strong>Reading stopped early:</strong><ul>");
         for (record, error) in file_errors {
             body.push_str(&format!(
                 "<li>record {}: {}</li>",
@@ -447,7 +458,9 @@ fn raw_view(record: &MarcRecord) -> String {
             for chunk in dir.chunks(entry_length) {
                 let tag = String::from_utf8_lossy(&chunk[..3]).into_owned();
                 let readable = |digits: &[u8]| {
-                    std::str::from_utf8(digits).ok().and_then(|s| s.parse::<usize>().ok())
+                    std::str::from_utf8(digits)
+                        .ok()
+                        .and_then(|s| s.parse::<usize>().ok())
                 };
                 let (length, start) = (
                     readable(&chunk[3..3 + len_digits]),
@@ -455,9 +468,15 @@ fn raw_view(record: &MarcRecord) -> String {
                 );
                 match (length, start) {
                     (Some(l), Some(s))
-                        if l > 0 && s + l <= data.len() && data[s + l - 1] == crate::marc::FIELD_TERMINATOR =>
+                        if l > 0
+                            && s + l <= data.len()
+                            && data[s + l - 1] == crate::marc::FIELD_TERMINATOR =>
                     {
-                        lines.push(format!("{}  {}", tag, raw_bytes_to_text(&data[s..s + l - 1])));
+                        lines.push(format!(
+                            "{}  {}",
+                            tag,
+                            raw_bytes_to_text(&data[s..s + l - 1])
+                        ));
                     }
                     _ => {
                         walked = false;
@@ -545,8 +564,9 @@ mod tests {
                 field.extend_from_slice(value.as_bytes());
             }
             field.push(crate::marc::FIELD_TERMINATOR);
-            directory
-                .extend_from_slice(format!("{}{:04}{:05}", tag, field.len(), data.len()).as_bytes());
+            directory.extend_from_slice(
+                format!("{}{:04}{:05}", tag, field.len(), data.len()).as_bytes(),
+            );
             data.extend_from_slice(&field);
         }
         let base = LEADER_LEN + directory.len() + 1;
@@ -575,7 +595,10 @@ mod tests {
         // Descriptions can be turned off.
         let page = render_record(
             &record(&[("245", "A Title")]),
-            &RenderOptions { show_raw_view: true, field_descriptions: false },
+            &RenderOptions {
+                show_raw_view: true,
+                field_descriptions: false,
+            },
         );
         assert!(!page.contains("Title statement"), "{page}");
     }
@@ -584,8 +607,14 @@ mod tests {
     fn test_indicators_and_subfield_codes() {
         let rec = record(&[("245", "A Title")]);
         let page = render_record(&rec, &RenderOptions::default());
-        assert!(page.contains("<span class=\"marc-inds\" title=\"indicators\">10</span>"), "{page}");
-        assert!(page.contains("<span class=\"marc-code\">$a</span> A Title"), "{page}");
+        assert!(
+            page.contains("<span class=\"marc-inds\" title=\"indicators\">10</span>"),
+            "{page}"
+        );
+        assert!(
+            page.contains("<span class=\"marc-code\">$a</span> A Title"),
+            "{page}"
+        );
     }
 
     #[test]
@@ -641,7 +670,11 @@ mod tests {
         bytes.push(crate::marc::RECORD_TERMINATOR);
         let rec = MarcRecord::parse(&bytes).unwrap();
         assert_eq!(rec.leader.encoding(), Encoding::Marc8);
-        assert!(rec.warnings.is_empty(), "MARC-8 does not warn: {:?}", rec.warnings);
+        assert!(
+            rec.warnings.is_empty(),
+            "MARC-8 does not warn: {:?}",
+            rec.warnings
+        );
         let page = render_record(&rec, &RenderOptions::default());
         assert!(page.contains("MARC-8 record"), "{page}");
         assert!(page.contains("Converted to Unicode"), "{page}");
@@ -670,7 +703,10 @@ mod tests {
         // Raw view can be turned off.
         let page = render_record(
             &rec,
-            &RenderOptions { show_raw_view: false, field_descriptions: true },
+            &RenderOptions {
+                show_raw_view: false,
+                field_descriptions: true,
+            },
         );
         assert!(!page.contains("marc-raw"), "{page}");
     }
@@ -679,7 +715,10 @@ mod tests {
     fn test_record_page_header() {
         let rec = record(&[("001", "1"), ("245", "A Title :")]);
         let page = record_page(&rec, 0, 1, &[], &[], &RenderOptions::default());
-        assert!(page.contains("<h1 class=\"marc-title\">A Title :</h1>"), "{page}");
+        assert!(
+            page.contains("<h1 class=\"marc-title\">A Title :</h1>"),
+            "{page}"
+        );
         assert!(page.contains("2 fields"), "{page}");
         assert!(page.contains("UTF-8 encoding"), "{page}");
         assert!(!page.contains("Record 1 of"), "{page}");
@@ -687,7 +726,10 @@ mod tests {
         // A multi-record file shows the navigation bar.
         let page = record_page(&rec, 2, 120, &[], &[], &RenderOptions::default());
         assert!(page.contains("Record 3 of 120"), "{page}");
-        assert!(page.contains("id=\"marc-lister-recnav\" data-count=\"120\""), "{page}");
+        assert!(
+            page.contains("id=\"marc-lister-recnav\" data-count=\"120\""),
+            "{page}"
+        );
         assert!(page.contains("data-direction=\"prev\""), "{page}");
         assert!(page.contains("data-direction=\"next\""), "{page}");
         assert!(page.contains("Shift+N / Shift+P"), "{page}");
@@ -738,7 +780,10 @@ mod tests {
         assert!(page.contains("truncated record at byte 42"), "{page}");
         assert!(page.contains("Raw content (text fallback)"), "{page}");
         assert!(page.contains("garbage without terminators"), "{page}");
-        assert!(page.contains(" open>"), "the fallback starts expanded: {page}");
+        assert!(
+            page.contains(" open>"),
+            "the fallback starts expanded: {page}"
+        );
     }
 
     /// A real record renders with its title, descriptions and raw view.
@@ -754,7 +799,10 @@ mod tests {
         assert!(page.contains("Title statement"), "{page}");
         assert!(page.contains("Language:</span> eng"), "{page}");
         assert!(page.contains("18 fields"), "{page}");
-        assert!(page.contains("245  10 $aEvolution of the insects /"), "{page}");
+        assert!(
+            page.contains("245  10 $aEvolution of the insects /"),
+            "{page}"
+        );
         assert!(!page.contains("Repaired"), "{page}");
     }
 
@@ -780,7 +828,10 @@ mod tests {
                 tag: "245".into(),
                 indicator1: '1',
                 indicator2: '0',
-                subfields: vec![Subfield { code: 'a', value: String::new() }],
+                subfields: vec![Subfield {
+                    code: 'a',
+                    value: String::new(),
+                }],
             })],
             warnings: Vec::new(),
         };
@@ -789,7 +840,10 @@ mod tests {
         assert!(page.contains("title=\"indicators\">10</span>"), "{page}");
         assert!(page.contains("$a</span> "), "{page}");
         // And with no 245 at all, the page header falls back.
-        let no_245 = MarcRecord { fields: Vec::new(), ..rec };
+        let no_245 = MarcRecord {
+            fields: Vec::new(),
+            ..rec
+        };
         let page = record_page(&no_245, 0, 1, &[], &[], &RenderOptions::default());
         assert!(page.contains("MARC21 record</h1>"), "{page}");
     }
@@ -810,7 +864,10 @@ mod tests {
 
         // Middle: both enabled.
         let page = record_page(&rec, 1, 3, &[], &[], &RenderOptions::default());
-        assert!(page.contains("data-direction=\"prev\">&#8249; Previous"), "{page}");
+        assert!(
+            page.contains("data-direction=\"prev\">&#8249; Previous"),
+            "{page}"
+        );
         assert!(page.contains("data-direction=\"next\">Next"), "{page}");
 
         // Last: next disabled.

@@ -46,7 +46,9 @@ pub const DOWNLOAD_GATE: &str = "download-gate";
 
 /// Zoom levels in percent for Ctrl+mouse wheel, Ctrl+Plus and Ctrl+Minus
 /// (#16): the same steps as Edge.
-pub const ZOOM_STEPS: [u32; 17] = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500];
+pub const ZOOM_STEPS: [u32; 17] = [
+    25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500,
+];
 pub const DEFAULT_ZOOM: u32 = 100;
 
 pub fn is_zoom_step(percent: u32) -> bool {
@@ -57,8 +59,21 @@ pub fn is_zoom_step(percent: u32) -> bool {
 /// `None` for anything else. At the ends it stays where it is.
 pub fn next_zoom(current: u32, direction: &str) -> Option<u32> {
     match direction {
-        "in" => Some(ZOOM_STEPS.iter().copied().find(|&s| s > current).unwrap_or(ZOOM_STEPS[ZOOM_STEPS.len() - 1])),
-        "out" => Some(ZOOM_STEPS.iter().rev().copied().find(|&s| s < current).unwrap_or(ZOOM_STEPS[0])),
+        "in" => Some(
+            ZOOM_STEPS
+                .iter()
+                .copied()
+                .find(|&s| s > current)
+                .unwrap_or(ZOOM_STEPS[ZOOM_STEPS.len() - 1]),
+        ),
+        "out" => Some(
+            ZOOM_STEPS
+                .iter()
+                .rev()
+                .copied()
+                .find(|&s| s < current)
+                .unwrap_or(ZOOM_STEPS[0]),
+        ),
         "reset" => Some(DEFAULT_ZOOM),
         _ => None,
     }
@@ -100,7 +115,9 @@ pub fn is_font_name(name: &str) -> bool {
     !name.is_empty()
         && name.chars().count() <= 64
         && name.trim() == name
-        && name.chars().all(|c| c.is_alphanumeric() || " -_.&'()".contains(c))
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || " -_.&'()".contains(c))
 }
 
 pub fn is_font_size(size: u32) -> bool {
@@ -118,7 +135,10 @@ pub struct PageLook {
 
 impl Default for PageLook {
     fn default() -> Self {
-        PageLook { zoom: DEFAULT_ZOOM, fonts: FontSettings::default() }
+        PageLook {
+            zoom: DEFAULT_ZOOM,
+            fonts: FontSettings::default(),
+        }
     }
 }
 
@@ -734,14 +754,19 @@ if (webview) (function() {
 "##;
 
 /// MARC Lister's own text font, used when no font is chosen.
-pub const DEFAULT_TEXT_STACK: &str = r#"-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif"#;
+pub const DEFAULT_TEXT_STACK: &str =
+    r#"-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif"#;
 /// Monospace stack for raw views (no user setting for it).
 pub const MONOSPACE_STACK: &str = r#""Cascadia Code", "Fira Code", Consolas, monospace"#;
 
 /// A CSS font-family value: the chosen font first, then MARC Lister's
 /// defaults. Only a valid font name (`is_font_name`) is ever put in the CSS.
 fn font_css(name: &str, stack: &str) -> String {
-    if is_font_name(name) { format!("\"{name}\", {stack}") } else { stack.to_string() }
+    if is_font_name(name) {
+        format!("\"{name}\", {stack}")
+    } else {
+        stack.to_string()
+    }
 }
 
 /// The page's colours (#68), as CSS variables so the settings panel can
@@ -759,7 +784,9 @@ const COLOURS: [(&str, &str, &str); 7] = [
 fn colour_variables(dark: bool) -> String {
     COLOURS
         .iter()
-        .map(|(name, light, dark_value)| format!("{name}: {};", if dark { dark_value } else { light }))
+        .map(|(name, light, dark_value)| {
+            format!("{name}: {};", if dark { dark_value } else { light })
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -770,16 +797,30 @@ pub fn colours_json() -> String {
     let palette = |dark: bool| {
         COLOURS
             .iter()
-            .map(|(name, light, dark_value)| format!(r#""{name}":"{}""#, if dark { dark_value } else { light }))
+            .map(|(name, light, dark_value)| {
+                format!(r#""{name}":"{}""#, if dark { dark_value } else { light })
+            })
             .collect::<Vec<_>>()
             .join(",")
     };
-    format!(r#"{{"light":{{{}}},"dark":{{{}}}}}"#, palette(false), palette(true))
+    format!(
+        r#"{{"light":{{{}}},"dark":{{{}}}}}"#,
+        palette(false),
+        palette(true)
+    )
 }
 
 fn font_variables(fonts: &FontSettings) -> String {
-    let text_size = if is_font_size(fonts.text_size) { fonts.text_size } else { DEFAULT_TEXT_SIZE };
-    let heading = if fonts.heading_font.is_empty() { "var(--marc-lister-text-font)".to_string() } else { font_css(&fonts.heading_font, DEFAULT_TEXT_STACK) };
+    let text_size = if is_font_size(fonts.text_size) {
+        fonts.text_size
+    } else {
+        DEFAULT_TEXT_SIZE
+    };
+    let heading = if fonts.heading_font.is_empty() {
+        "var(--marc-lister-text-font)".to_string()
+    } else {
+        font_css(&fonts.heading_font, DEFAULT_TEXT_STACK)
+    };
     format!(
         "--marc-lister-text-font: {}; --marc-lister-text-size: {text_size}px; --marc-lister-heading-font: {heading};",
         font_css(&fonts.text_font, DEFAULT_TEXT_STACK),
@@ -840,10 +881,26 @@ pub fn download_gate_bar() -> Bar {
         id: DOWNLOAD_GATE,
         text: "This document was downloaded from the internet.".to_string(),
         buttons: vec![
-            BarButton { choice: "open", label: "Open", closes_bar: false },
-            BarButton { choice: "unblock", label: "Open and remove the mark", closes_bar: false },
-            BarButton { choice: "never", label: "Don't ask again", closes_bar: false },
-            BarButton { choice: "closeWindow", label: "Close", closes_bar: false },
+            BarButton {
+                choice: "open",
+                label: "Open",
+                closes_bar: false,
+            },
+            BarButton {
+                choice: "unblock",
+                label: "Open and remove the mark",
+                closes_bar: false,
+            },
+            BarButton {
+                choice: "never",
+                label: "Don't ask again",
+                closes_bar: false,
+            },
+            BarButton {
+                choice: "closeWindow",
+                label: "Close",
+                closes_bar: false,
+            },
         ],
         show: BarShow::Now,
         closable: false,
@@ -853,7 +910,10 @@ pub fn download_gate_bar() -> Bar {
 /// The page shown instead of a downloaded document. It contains nothing from
 /// the document: only its path and, if known, where it came from, as text.
 pub fn download_gate_html(path: &str, host_url: Option<&str>) -> String {
-    let mut html = format!("<div class=\"marc-lister-gate\"><p><code>{}</code></p>", html_text(path));
+    let mut html = format!(
+        "<div class=\"marc-lister-gate\"><p><code>{}</code></p>",
+        html_text(path)
+    );
     if let Some(url) = host_url {
         html.push_str(&format!("<p>From: <code>{}</code></p>", html_text(url)));
     }
@@ -873,7 +933,8 @@ pub fn notice_html(heading: &str, path: &str, reason: &str) -> String {
     )
 }
 
-pub const NOT_MARC: &str = "MARC Lister only opens MARC21 records (.mrc). Nothing from this file was read.";
+pub const NOT_MARC: &str =
+    "MARC Lister only opens MARC21 records (.mrc). Nothing from this file was read.";
 pub const NO_ADDRESS: &str = "MARC Lister cannot show files at this location.";
 
 pub fn read_error_html(path: &str, reason: &str) -> String {
@@ -921,7 +982,9 @@ pub fn script_string(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' => out.push_str(&format!("\\u{:04x}", c as u32)),
+            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' => {
+                out.push_str(&format!("\\u{:04x}", c as u32))
+            }
             c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
             c => out.push(c),
         }
@@ -1339,10 +1402,25 @@ mod tests {
         // media come from the virtual origin only, nothing connects or
         // frames. (The panel scripts contain XML namespace identifiers like
         // http://www.w3.org/2000/svg, which are never fetched.)
-        let csp = page.split("content=\"").nth(1).unwrap().split("\">").next().unwrap();
-        assert!(csp.contains("img-src https://marc-lister.example https://*.marc-lister.example data:"), "{csp:?}");
-        assert!(!csp.contains("http:"), "no plain-http source in the CSP: {csp:?}");
-        assert!(csp.contains("connect-src 'none'") && csp.contains("frame-src 'none'"), "{csp:?}");
+        let csp = page
+            .split("content=\"")
+            .nth(1)
+            .unwrap()
+            .split("\">")
+            .next()
+            .unwrap();
+        assert!(
+            csp.contains("img-src https://marc-lister.example https://*.marc-lister.example data:"),
+            "{csp:?}"
+        );
+        assert!(
+            !csp.contains("http:"),
+            "no plain-http source in the CSP: {csp:?}"
+        );
+        assert!(
+            csp.contains("connect-src 'none'") && csp.contains("frame-src 'none'"),
+            "{csp:?}"
+        );
     }
 
     #[test]
@@ -1367,7 +1445,10 @@ mod tests {
         let bars = [download_gate_bar()];
         assert!(bar_choice_offered(&bars, DOWNLOAD_GATE, "open"));
         assert!(bar_choice_offered(&bars, DOWNLOAD_GATE, "unblock"));
-        assert!(!bar_choice_offered(&bars, DOWNLOAD_GATE, "close"), "the gate is not closable");
+        assert!(
+            !bar_choice_offered(&bars, DOWNLOAD_GATE, "close"),
+            "the gate is not closable"
+        );
         assert!(!bar_choice_offered(&bars, "other-bar", "open"));
         let page = wrap("x", false, &bars);
         assert!(page.contains(r#""id":"download-gate""#), "{page:?}");
@@ -1377,12 +1458,29 @@ mod tests {
     fn test_font_settings_are_validated() {
         assert!(is_font_name("Segoe UI") && !is_font_name("a\"b"));
         assert!(is_font_size(14) && !is_font_size(99));
-        let look = PageLook { zoom: 125, fonts: FontSettings { text_font: "Georgia".into(), text_size: 17, heading_font: String::new() } };
+        let look = PageLook {
+            zoom: 125,
+            fonts: FontSettings {
+                text_font: "Georgia".into(),
+                text_size: 17,
+                heading_font: String::new(),
+            },
+        };
         let page = wrap_html("x", false, &[], &look);
-        assert!(page.contains("--marc-lister-text-font: \"Georgia\", ") && page.contains("--marc-lister-text-size: 17px"), "{page:?}");
+        assert!(
+            page.contains("--marc-lister-text-font: \"Georgia\", ")
+                && page.contains("--marc-lister-text-size: 17px"),
+            "{page:?}"
+        );
         assert!(page.contains("zoom: 1.25"), "{page:?}");
         // An invalid font name never reaches the CSS.
-        let bad = PageLook { zoom: 100, fonts: FontSettings { text_font: "x\"; } body {}".into(), ..FontSettings::default() } };
+        let bad = PageLook {
+            zoom: 100,
+            fonts: FontSettings {
+                text_font: "x\"; } body {}".into(),
+                ..FontSettings::default()
+            },
+        };
         let page = wrap_html("x", false, &[], &bad);
         assert!(!page.contains("x\"; } body {}"), "{page:?}");
     }

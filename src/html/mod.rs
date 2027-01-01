@@ -18,8 +18,8 @@
 pub mod render;
 pub mod templates;
 
-pub use render::{not_marc_page, parse_error_page, record_page, render_record, RenderOptions};
+pub use render::{RenderOptions, not_marc_page, parse_error_page, record_page, render_record};
 pub use templates::{
-    Bar, BarButton, BarShow, CLOSE_CHOICE, DocumentChoices, DOWNLOAD_GATE, PageLook, FontSettings,
-    NOT_MARC, NO_ADDRESS,
+    Bar, BarButton, BarShow, CLOSE_CHOICE, DOWNLOAD_GATE, DocumentChoices, FontSettings,
+    NO_ADDRESS, NOT_MARC, PageLook,
 };

@@ -7,14 +7,14 @@
 //! binary fixtures: the mutations are self-documenting and every case stays
 //! reproducible.
 
-use marc_lister_wlx::marc::{
-    Encoding, Field, MarcFile, MarcRecord, ParseWarningKind, RecordIndex,
-};
+use marc_lister_wlx::marc::{Encoding, Field, MarcFile, MarcRecord, ParseWarningKind, RecordIndex};
 use std::fs;
 use std::path::PathBuf;
 
 fn fixture(name: &str) -> Vec<u8> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
     fs::read(&path).unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()))
 }
 
@@ -27,7 +27,11 @@ fn fixtures_parse_cleanly() {
     for name in ["synthetic-single.mrc", "synthetic-multi.mrc"] {
         let file = MarcFile::parse(&fixture(name));
         assert!(file.failures.is_empty(), "{name}: {:?}", file.failures);
-        assert!(file.index.errors.is_empty(), "{name}: {:?}", file.index.errors);
+        assert!(
+            file.index.errors.is_empty(),
+            "{name}: {:?}",
+            file.index.errors
+        );
         for (i, record) in file.records.iter().enumerate() {
             assert!(
                 record.warnings.is_empty(),
@@ -37,7 +41,11 @@ fn fixtures_parse_cleanly() {
         }
         // Per-record warnings live on the records; the walk itself warned
         // about nothing either.
-        assert!(file.index.warnings.is_empty(), "{name}: {:?}", file.index.warnings);
+        assert!(
+            file.index.warnings.is_empty(),
+            "{name}: {:?}",
+            file.index.warnings
+        );
     }
 }
 
@@ -68,9 +76,15 @@ fn single_fixture_record_parses_with_all_fields() {
         record.subfield_values("245", 'a'),
         vec!["Synthetic MARC fixture :"]
     );
-    assert_eq!(record.subfield_values("245", 'b'), vec!["a fake record for testing MARC Lister /"]);
+    assert_eq!(
+        record.subfield_values("245", 'b'),
+        vec!["a fake record for testing MARC Lister /"]
+    );
     assert_eq!(record.subfield_values("245", 'c'), vec!["by Jane Doe."]);
-    assert_eq!(record.subfield_values("020", 'a'), vec!["978-9-0123-4567-8"]);
+    assert_eq!(
+        record.subfield_values("020", 'a'),
+        vec!["978-9-0123-4567-8"]
+    );
     assert_eq!(record.subfield_values("020", 'q'), vec!["hardcover"]);
     assert_eq!(record.subfield_values("700", 'a'), vec!["Doe, John,"]);
     let field_100 = record
@@ -112,7 +126,10 @@ fn multi_fixture_has_three_records() {
     );
     // Record 3: minimal.
     assert_eq!(record_of(&file, 2).fields.len(), 3);
-    assert_eq!(record_of(&file, 2).subfield_values("245", 'a'), vec!["Minimal record."]);
+    assert_eq!(
+        record_of(&file, 2).subfield_values("245", 'a'),
+        vec!["Minimal record."]
+    );
 }
 
 #[test]
@@ -188,7 +205,10 @@ fn warnings_are_human_readable() {
     let record = MarcRecord::parse(&bytes).unwrap();
     assert_eq!(
         record.warnings[0].kind,
-        ParseWarningKind::RecordLengthRepaired { declared: actual + 1, actual }
+        ParseWarningKind::RecordLengthRepaired {
+            declared: actual + 1,
+            actual
+        }
     );
     let text = record.warnings[0].to_string();
     assert!(text.contains("repaired"), "{text}");
@@ -220,8 +240,16 @@ fn real_world_records_parse_cleanly_and_round_trip() {
             .parse_at(&bytes, 0)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         assert!(record.warnings.is_empty(), "{name}: {:?}", record.warnings);
-        assert_eq!(record.raw.len(), bytes.len(), "{name}: the record is the whole file");
-        assert_eq!(record.to_bytes(), record.raw, "{name}: must round-trip byte-exactly");
+        assert_eq!(
+            record.raw.len(),
+            bytes.len(),
+            "{name}: the record is the whole file"
+        );
+        assert_eq!(
+            record.to_bytes(),
+            record.raw,
+            "{name}: must round-trip byte-exactly"
+        );
         // The single-record entry point agrees.
         let single = MarcRecord::parse(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(single.fields, record.fields, "{name}");
@@ -232,11 +260,31 @@ fn real_world_records_parse_cleanly_and_round_trip() {
 fn real_world_records_describe_the_same_book() {
     for name in REAL_WORLD {
         let record = MarcRecord::parse(&fixture(name)).unwrap();
-        assert_eq!(record.subfield_values("100", 'a'), vec!["Grimaldi, David A."], "{name}");
-        assert_eq!(record.subfield_values("245", 'a'), vec!["Evolution of the insects /"], "{name}");
-        assert_eq!(record.subfield_values("245", 'c'), vec!["David Grimaldi, Michael S. Engel."], "{name}");
-        assert_eq!(record.subfield_values("260", 'b'), vec!["Cambridge University Press,"], "{name}");
-        assert_eq!(record.leader.encoding(), Encoding::Utf8, "{name}: all four declare UTF-8");
+        assert_eq!(
+            record.subfield_values("100", 'a'),
+            vec!["Grimaldi, David A."],
+            "{name}"
+        );
+        assert_eq!(
+            record.subfield_values("245", 'a'),
+            vec!["Evolution of the insects /"],
+            "{name}"
+        );
+        assert_eq!(
+            record.subfield_values("245", 'c'),
+            vec!["David Grimaldi, Michael S. Engel."],
+            "{name}"
+        );
+        assert_eq!(
+            record.subfield_values("260", 'b'),
+            vec!["Cambridge University Press,"],
+            "{name}"
+        );
+        assert_eq!(
+            record.leader.encoding(),
+            Encoding::Utf8,
+            "{name}: all four declare UTF-8"
+        );
     }
 }
 
@@ -245,19 +293,33 @@ fn real_world_record_details() {
     // LoC 2016: control number with leading blanks, 003 = DLC, two 856 links.
     let record = MarcRecord::parse(&fixture("evolution-of-insects-loc-185739055.mrc")).unwrap();
     assert_eq!(record.fields.len(), 18);
-    assert_eq!(record.subfield_values("010", 'a'), vec!["  2004054605"], "leading blanks preserved");
+    assert_eq!(
+        record.subfield_values("010", 'a'),
+        vec!["  2004054605"],
+        "leading blanks preserved"
+    );
     match &record.fields[1] {
         Field::Control(f) => assert_eq!((f.tag.as_str(), f.data.as_str()), ("003", "DLC")),
         other => panic!("003 is a control field, got {other:?}"),
     }
     assert_eq!(record.fields.iter().filter(|f| f.tag() == "856").count(), 2);
-    assert!(record.subfield_values("856", 'u').iter().any(|u| u.contains("catdir/toc/cam051")));
+    assert!(
+        record
+            .subfield_values("856", 'u')
+            .iter()
+            .any(|u| u.contains("catdir/toc/cam051"))
+    );
 
     // Columbia: three 035 fields (repeated tags), RDA fields, bare authority
     // URIs in $0.
-    let record = MarcRecord::parse(&fixture("evolution-of-insects-columbia-237714723.mrc")).unwrap();
+    let record =
+        MarcRecord::parse(&fixture("evolution-of-insects-columbia-237714723.mrc")).unwrap();
     assert_eq!(record.fields.len(), 23);
-    assert_eq!(record.fields.iter().filter(|f| f.tag() == "035").count(), 3, "repeated tags");
+    assert_eq!(
+        record.fields.iter().filter(|f| f.tag() == "035").count(),
+        3,
+        "repeated tags"
+    );
     assert_eq!(record.subfield_values("336", 'a'), vec!["text"]);
     assert_eq!(
         record.subfield_values("100", '0'),
@@ -268,8 +330,14 @@ fn real_world_record_details() {
     // Harvard brief: local fields 988 and 906.
     let record = MarcRecord::parse(&fixture("evolution-of-insects-harvard-653243931.mrc")).unwrap();
     assert_eq!(record.fields.len(), 18);
-    assert!(record.fields.iter().any(|f| f.tag() == "988"), "local field 988");
-    assert!(record.fields.iter().any(|f| f.tag() == "906"), "local field 906");
+    assert!(
+        record.fields.iter().any(|f| f.tag() == "988"),
+        "local field 988"
+    );
+    assert!(
+        record.fields.iter().any(|f| f.tag() == "906"),
+        "local field 906"
+    );
 
     // Harvard full: a directory that is not in ascending tag order (001
     // follows 008), holdings fields, caret-padded control number and
@@ -277,11 +345,29 @@ fn real_world_record_details() {
     let record = MarcRecord::parse(&fixture("evolution-of-insects-harvard-4290743.mrc")).unwrap();
     assert_eq!(record.fields.len(), 23);
     assert_eq!(record.fields[0].tag(), "005");
-    assert_eq!(record.fields[2].tag(), "001", "the directory is not tag-sorted; field order is kept");
-    assert_eq!(record.subfield_values("010", 'a'), vec!["^^2004054605"], "caret-padded control number");
-    assert!(record.fields.iter().any(|f| f.tag() == "852"), "holdings location");
-    assert!(record.fields.iter().any(|f| f.tag() == "876"), "holdings item");
-    assert_eq!(record.subfield_values("700", '0').len(), 2, "loc.gov and viaf URIs");
+    assert_eq!(
+        record.fields[2].tag(),
+        "001",
+        "the directory is not tag-sorted; field order is kept"
+    );
+    assert_eq!(
+        record.subfield_values("010", 'a'),
+        vec!["^^2004054605"],
+        "caret-padded control number"
+    );
+    assert!(
+        record.fields.iter().any(|f| f.tag() == "852"),
+        "holdings location"
+    );
+    assert!(
+        record.fields.iter().any(|f| f.tag() == "876"),
+        "holdings item"
+    );
+    assert_eq!(
+        record.subfield_values("700", '0').len(),
+        2,
+        "loc.gov and viaf URIs"
+    );
     assert!(
         record.subfield_values("700", '0')[1].contains("viaf.org/viaf/sourceID/LC|"),
         "a literal '|' in the viaf URI"

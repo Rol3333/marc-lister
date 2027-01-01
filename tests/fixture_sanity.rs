@@ -61,9 +61,16 @@ fn fixtures_walk_cleanly_by_leader_length() {
                 );
             }
             let length: usize = std::str::from_utf8(&leader[0..5]).unwrap().parse().unwrap();
-            let base: usize = std::str::from_utf8(&leader[12..17]).unwrap().parse().unwrap();
+            let base: usize = std::str::from_utf8(&leader[12..17])
+                .unwrap()
+                .parse()
+                .unwrap();
 
-            assert!(length >= 26, "{}: implausible record length", path.display());
+            assert!(
+                length >= 26,
+                "{}: implausible record length",
+                path.display()
+            );
             assert!(
                 offset + length <= buf.len(),
                 "{}: record at {} overruns the file",
@@ -87,9 +94,19 @@ fn fixtures_walk_cleanly_by_leader_length() {
 
             // Entry size comes from the entry map, not a constant.
             let entry_len = 3 + (leader[20] - b'0') as usize + (leader[21] - b'0') as usize;
-            assert_eq!(entry_len, 12, "{}: fixtures are MARC21 (12-byte entries)", path.display());
+            assert_eq!(
+                entry_len,
+                12,
+                "{}: fixtures are MARC21 (12-byte entries)",
+                path.display()
+            );
             let dir_len = base - 24 - 1;
-            assert_eq!(dir_len % entry_len, 0, "{}: ragged directory", path.display());
+            assert_eq!(
+                dir_len % entry_len,
+                0,
+                "{}: ragged directory",
+                path.display()
+            );
 
             for i in 0..dir_len / entry_len {
                 let start = offset + 24 + i * entry_len;

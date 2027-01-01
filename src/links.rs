@@ -27,9 +27,15 @@ pub enum LinkAction {
     /// A program or script. A plain click never runs it; Ctrl+click runs it
     /// after a clear warning (1.0.0). `location` is set when it is on another
     /// share or a network drive.
-    Program { path: PathBuf, location: Option<String> },
+    Program {
+        path: PathBuf,
+        location: Option<String>,
+    },
     /// Never opened; tell the user why.
-    Refuse { target: String, reason: &'static str },
+    Refuse {
+        target: String,
+        reason: &'static str,
+    },
 }
 
 /// What the user agreed to in a question about a link.
@@ -46,23 +52,84 @@ pub enum Confirmed {
 use crate::messages::{Message, Tone};
 use crate::settings::app_name;
 
-pub const REFUSED_PROGRAM: &str =
-    concat!(app_name!(), " does not open programs or scripts from links in a document.");
+pub const REFUSED_PROGRAM: &str = concat!(
+    app_name!(),
+    " does not open programs or scripts from links in a document."
+);
 pub const REFUSED_LINK_TYPE: &str = concat!(app_name!(), " does not open this kind of link.");
 
 /// File types that run code when opened. Compared case-insensitively against
 /// the extension after `normalized_file_name`.
 const EXECUTABLE_EXTENSIONS: &[&str] = &[
     // PATHEXT and other directly executable types
-    "exe", "com", "bat", "cmd", "pif", "scr", "cpl", "msc", "msi", "msp", "mst", "appx",
-    "appxbundle", "msix", "msixbundle", "application", "appref-ms", "gadget", "jar",
+    "exe",
+    "com",
+    "bat",
+    "cmd",
+    "pif",
+    "scr",
+    "cpl",
+    "msc",
+    "msi",
+    "msp",
+    "mst",
+    "appx",
+    "appxbundle",
+    "msix",
+    "msixbundle",
+    "application",
+    "appref-ms",
+    "gadget",
+    "jar",
     // scripts
-    "vbs", "vbe", "js", "jse", "wsf", "wsh", "wsc", "ws", "ps1", "psm1", "psd1", "ps1xml",
-    "psc1", "msh", "msh1", "msh2", "mshxml", "sct", "hta", "py", "pyw",
+    "vbs",
+    "vbe",
+    "js",
+    "jse",
+    "wsf",
+    "wsh",
+    "wsc",
+    "ws",
+    "ps1",
+    "psm1",
+    "psd1",
+    "ps1xml",
+    "psc1",
+    "msh",
+    "msh1",
+    "msh2",
+    "mshxml",
+    "sct",
+    "hta",
+    "py",
+    "pyw",
     // files that run or redirect something when opened
-    "lnk", "url", "website", "scf", "reg", "inf", "ins", "isp", "settingcontent-ms",
-    "library-ms", "search-ms", "searchconnector-ms", "diagcab", "diagcfg", "diagpkg", "chm",
-    "hlp", "iqy", "slk", "xll", "xbap", "job", "dll", "ocx", "sys", "cab",
+    "lnk",
+    "url",
+    "website",
+    "scf",
+    "reg",
+    "inf",
+    "ins",
+    "isp",
+    "settingcontent-ms",
+    "library-ms",
+    "search-ms",
+    "searchconnector-ms",
+    "diagcab",
+    "diagcfg",
+    "diagpkg",
+    "chm",
+    "hlp",
+    "iqy",
+    "slk",
+    "xll",
+    "xbap",
+    "job",
+    "dll",
+    "ocx",
+    "sys",
+    "cab",
 ];
 
 /// The file name as Windows will actually open it: without an alternate data
@@ -109,9 +176,15 @@ pub fn classify_local_file(path: &Path, network: Option<String>) -> LinkAction {
             reason: REFUSED_LINK_TYPE,
         }
     } else if is_executable(path) {
-        LinkAction::Program { path: path.to_path_buf(), location: network }
+        LinkAction::Program {
+            path: path.to_path_buf(),
+            location: network,
+        }
     } else if let Some(location) = network {
-        LinkAction::ConfirmOpenNetwork { path: path.to_path_buf(), location }
+        LinkAction::ConfirmOpenNetwork {
+            path: path.to_path_buf(),
+            location,
+        }
     } else if is_marc(path) {
         LinkAction::OpenMarc(path.to_path_buf())
     } else {
@@ -140,7 +213,8 @@ pub fn classify_url(
         };
     }
     let lower = url.trim_start().to_ascii_lowercase();
-    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:") {
+    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:")
+    {
         return LinkAction::OpenExternal(url.trim().to_string());
     }
     if lower.starts_with("file:") {
@@ -193,7 +267,10 @@ pub fn question(action: &LinkAction, ctrl: bool) -> Option<(Message, Option<Conf
                     Confirmed::OpenFile(path.clone()),
                 )
             };
-            Some((Message::confirm(Tone::Warning, text, "Open"), Some(confirmed)))
+            Some((
+                Message::confirm(Tone::Warning, text, "Open"),
+                Some(confirmed),
+            ))
         }
         LinkAction::Program { path, location } if ctrl => {
             let network = location
@@ -219,7 +296,9 @@ pub fn question(action: &LinkAction, ctrl: bool) -> Option<(Message, Option<Conf
             )),
             None,
         )),
-        LinkAction::Refuse { target, reason } => Some((Message::warning(format!("{reason}\n\n{target}")), None)),
+        LinkAction::Refuse { target, reason } => {
+            Some((Message::warning(format!("{reason}\n\n{target}")), None))
+        }
     }
 }
 
@@ -294,7 +373,10 @@ fn shell_open(owner: windows::Win32::Foundation::HWND, target: &str) -> Result<(
 /// e.g. `{"type":"openLink","url":"https://example.com"}`. Anything else
 /// (other value types, nesting, invalid JSON) is rejected.
 pub fn parse_page_message(json: &str) -> Option<HashMap<String, String>> {
-    let mut p = JsonReader { s: json.as_bytes(), i: 0 };
+    let mut p = JsonReader {
+        s: json.as_bytes(),
+        i: 0,
+    };
     p.ws();
     p.expect(b'{')?;
     let mut map = HashMap::new();
@@ -427,20 +509,53 @@ mod tests {
     #[test]
     fn test_programs_run_only_after_ctrl_click_and_a_warning() {
         let program = classify_local_file(Path::new(r"C:\tools\setup.exe"), None);
-        assert_eq!(program, LinkAction::Program { path: PathBuf::from(r"C:\tools\setup.exe"), location: None });
+        assert_eq!(
+            program,
+            LinkAction::Program {
+                path: PathBuf::from(r"C:\tools\setup.exe"),
+                location: None
+            }
+        );
         let (plain, action) = question(&program, false).unwrap();
         assert!(action.is_none() && !plain.is_question());
-        assert!(plain.text.contains("Ctrl+click") && plain.text.contains(r"C:\tools\setup.exe"), "{}", plain.text);
+        assert!(
+            plain.text.contains("Ctrl+click") && plain.text.contains(r"C:\tools\setup.exe"),
+            "{}",
+            plain.text
+        );
         let (warning, action) = question(&program, true).unwrap();
         assert!(warning.is_question() && warning.safe == crate::messages::NO);
-        assert!(warning.text.contains("can harm your computer") && warning.buttons[0].label == "Run program", "{warning:?}");
-        assert_eq!(action, Some(Confirmed::RunProgram(PathBuf::from(r"C:\tools\setup.exe"))));
-        let network = classify_local_file(Path::new(r"\\server\share\x.cmd"), Some(r"\\server\share".into()));
-        assert!(question(&network, true).unwrap().0.text.contains(r"connects to \\server\share"));
-        for never in [r"C:\tmp\a.exe:stream", r"C:\tmp\a.txt:evil.exe", r"C:\tmp\a.exe::$DATA"] {
+        assert!(
+            warning.text.contains("can harm your computer")
+                && warning.buttons[0].label == "Run program",
+            "{warning:?}"
+        );
+        assert_eq!(
+            action,
+            Some(Confirmed::RunProgram(PathBuf::from(r"C:\tools\setup.exe")))
+        );
+        let network = classify_local_file(
+            Path::new(r"\\server\share\x.cmd"),
+            Some(r"\\server\share".into()),
+        );
+        assert!(
+            question(&network, true)
+                .unwrap()
+                .0
+                .text
+                .contains(r"connects to \\server\share")
+        );
+        for never in [
+            r"C:\tmp\a.exe:stream",
+            r"C:\tmp\a.txt:evil.exe",
+            r"C:\tmp\a.exe::$DATA",
+        ] {
             let a = classify_local_file(Path::new(never), None);
             assert!(matches!(a, LinkAction::Refuse { .. }), "{never}");
-            assert!(question(&a, true).unwrap().1.is_none(), "{never}: nothing to run with Ctrl+click");
+            assert!(
+                question(&a, true).unwrap().1.is_none(),
+                "{never}: nothing to run with Ctrl+click"
+            );
         }
         let scheme = classify_url("ms-msdt:/id x", no_virtual, not_network);
         assert!(question(&scheme, true).unwrap().1.is_none());
@@ -450,17 +565,38 @@ mod tests {
     fn test_questions_for_files_and_network_locations() {
         let file = LinkAction::ConfirmOpenFile(PathBuf::from(r"C:\a.pdf"));
         let (m, a) = question(&file, false).unwrap();
-        assert!(m.is_question() && m.safe == crate::messages::NO && a == Some(Confirmed::OpenFile(PathBuf::from(r"C:\a.pdf"))));
-        let record = LinkAction::ConfirmOpenNetwork { path: PathBuf::from(r"\\s\h\a.mrc"), location: r"\\s\h".into() };
-        assert_eq!(question(&record, false).unwrap().1, Some(Confirmed::OpenMarc(PathBuf::from(r"\\s\h\a.mrc"))));
+        assert!(
+            m.is_question()
+                && m.safe == crate::messages::NO
+                && a == Some(Confirmed::OpenFile(PathBuf::from(r"C:\a.pdf")))
+        );
+        let record = LinkAction::ConfirmOpenNetwork {
+            path: PathBuf::from(r"\\s\h\a.mrc"),
+            location: r"\\s\h".into(),
+        };
+        assert_eq!(
+            question(&record, false).unwrap().1,
+            Some(Confirmed::OpenMarc(PathBuf::from(r"\\s\h\a.mrc")))
+        );
         assert!(question(&LinkAction::OpenMarc(PathBuf::from("a.mrc")), true).is_none());
         assert!(question(&LinkAction::OpenExternal("https://x".into()), false).is_none());
     }
 
     #[test]
     fn test_web_and_mail_links_open_externally() {
-        for url in ["https://example.com/a", "http://example.com", "mailto:a@b.c", "HTTPS://X.Y"] {
-            assert!(matches!(classify_url(url, no_virtual, not_network), LinkAction::OpenExternal(_)), "{url}");
+        for url in [
+            "https://example.com/a",
+            "http://example.com",
+            "mailto:a@b.c",
+            "HTTPS://X.Y",
+        ] {
+            assert!(
+                matches!(
+                    classify_url(url, no_virtual, not_network),
+                    LinkAction::OpenExternal(_)
+                ),
+                "{url}"
+            );
         }
     }
 
@@ -477,14 +613,25 @@ mod tests {
             "shell:startup",
             "",
         ] {
-            assert!(refused(&classify_url(url, no_virtual, not_network)), "{url:?} must be refused");
+            assert!(
+                refused(&classify_url(url, no_virtual, not_network)),
+                "{url:?} must be refused"
+            );
         }
     }
 
     #[test]
     fn test_file_urls_follow_the_local_file_rules() {
-        assert!(refused(&classify_url("file:///C:/tmp/canary.cmd", no_virtual, not_network)));
-        assert!(refused(&classify_url("file://server/share/x.exe", no_virtual, not_network)));
+        assert!(refused(&classify_url(
+            "file:///C:/tmp/canary.cmd",
+            no_virtual,
+            not_network
+        )));
+        assert!(refused(&classify_url(
+            "file://server/share/x.exe",
+            no_virtual,
+            not_network
+        )));
         assert_eq!(
             classify_url("file:///C:/tmp/a%20b.pdf", no_virtual, not_network),
             LinkAction::ConfirmOpenFile(PathBuf::from("C:\\tmp\\a b.pdf"))
@@ -497,14 +644,29 @@ mod tests {
 
     #[test]
     fn test_virtual_urls_use_the_resolved_file() {
-        let resolve = |u: &str| u.strip_prefix("https://marc-lister.example/").map(|p| PathBuf::from(format!("C:\\{p}")));
-        assert!(refused(&classify_url("https://marc-lister.example/tmp/canary.cmd", resolve, not_network)));
+        let resolve = |u: &str| {
+            u.strip_prefix("https://marc-lister.example/")
+                .map(|p| PathBuf::from(format!("C:\\{p}")))
+        };
+        assert!(refused(&classify_url(
+            "https://marc-lister.example/tmp/canary.cmd",
+            resolve,
+            not_network
+        )));
         assert_eq!(
-            classify_url("https://marc-lister.example/tmp/next.mrc", resolve, not_network),
+            classify_url(
+                "https://marc-lister.example/tmp/next.mrc",
+                resolve,
+                not_network
+            ),
             LinkAction::OpenMarc(PathBuf::from("C:\\tmp/next.mrc"))
         );
         assert!(matches!(
-            classify_url("https://marc-lister.example/tmp/report.pdf", resolve, not_network),
+            classify_url(
+                "https://marc-lister.example/tmp/report.pdf",
+                resolve,
+                not_network
+            ),
             LinkAction::ConfirmOpenFile(_)
         ));
     }
@@ -517,7 +679,10 @@ mod tests {
             "https://drive-d.marc-lister.example/CON",
             "https://unc.marc-lister.example/server",
         ] {
-            assert!(refused(&classify_url(url, no_virtual, not_network)), "{url}");
+            assert!(
+                refused(&classify_url(url, no_virtual, not_network)),
+                "{url}"
+            );
         }
     }
 
@@ -525,52 +690,120 @@ mod tests {
     // the user is asked first; programs stay refused.
     #[test]
     fn test_network_locations_need_confirmation() {
-        let share = |p: &Path| p.to_string_lossy().starts_with(r"\\").then(|| r"\\server\share".to_string());
-        for url in ["file://server/share/notes.mrc", "file://server/share/report.pdf"] {
-            assert!(matches!(
-                classify_url(url, no_virtual, share),
-                LinkAction::ConfirmOpenNetwork { ref location, .. } if location == r"\\server\share"
-            ), "{url}");
+        let share = |p: &Path| {
+            p.to_string_lossy()
+                .starts_with(r"\\")
+                .then(|| r"\\server\share".to_string())
+        };
+        for url in [
+            "file://server/share/notes.mrc",
+            "file://server/share/report.pdf",
+        ] {
+            assert!(
+                matches!(
+                    classify_url(url, no_virtual, share),
+                    LinkAction::ConfirmOpenNetwork { ref location, .. } if location == r"\\server\share"
+                ),
+                "{url}"
+            );
         }
-        assert!(refused(&classify_url("file://server/share/x.exe", no_virtual, share)));
-        assert!(refused(&classify_url("file://server/share/a.mrc:x", no_virtual, share)));
+        assert!(refused(&classify_url(
+            "file://server/share/x.exe",
+            no_virtual,
+            share
+        )));
+        assert!(refused(&classify_url(
+            "file://server/share/a.mrc:x",
+            no_virtual,
+            share
+        )));
         assert_eq!(
             classify_url("file:///C:/tmp/notes.mrc", no_virtual, share),
             LinkAction::OpenMarc(PathBuf::from(r"C:\tmp\notes.mrc"))
         );
         // Special paths are not links to a file at all.
-        assert!(refused(&classify_url("file:////./pipe/p", no_virtual, share)));
+        assert!(refused(&classify_url(
+            "file:////./pipe/p",
+            no_virtual,
+            share
+        )));
     }
 
     #[test]
     fn test_executables_are_refused_in_any_disguise() {
         for name in [
-            "a.exe", "A.EXE", "a.cmd", "a.bat", "a.ps1", "a.lnk", "a.url", "a.hta", "a.vbs",
-            "a.js", "a.msi", "a.scr", "a.cpl", "a.reg", "a.jar", "a.appref-ms",
-            "a.settingcontent-ms", "a.library-ms", "a.search-ms", "a.pdf.exe",
+            "a.exe",
+            "A.EXE",
+            "a.cmd",
+            "a.bat",
+            "a.ps1",
+            "a.lnk",
+            "a.url",
+            "a.hta",
+            "a.vbs",
+            "a.js",
+            "a.msi",
+            "a.scr",
+            "a.cpl",
+            "a.reg",
+            "a.jar",
+            "a.appref-ms",
+            "a.settingcontent-ms",
+            "a.library-ms",
+            "a.search-ms",
+            "a.pdf.exe",
             // Windows ignores trailing dots/spaces and opens the stream's file
-            "a.exe.", "a.exe ", "a.exe. . ", "a.exe:stream", "a.exe::$DATA", "a.txt:evil.exe",
+            "a.exe.",
+            "a.exe ",
+            "a.exe. . ",
+            "a.exe:stream",
+            "a.exe::$DATA",
+            "a.txt:evil.exe",
         ] {
             let path = PathBuf::from(format!("C:\\tmp\\{name}"));
-            assert!(refused(&classify_local_file(&path, None)), "{name:?} must be refused");
+            assert!(
+                refused(&classify_local_file(&path, None)),
+                "{name:?} must be refused"
+            );
         }
     }
 
     #[test]
     fn test_documents_need_confirmation_and_marc_opens() {
-        for name in ["a.pdf", "a.png", "a.txt", "a.csv", "a.html", "noextension", "a.MD.txt", "a.markdown"] {
+        for name in [
+            "a.pdf",
+            "a.png",
+            "a.txt",
+            "a.csv",
+            "a.html",
+            "noextension",
+            "a.MD.txt",
+            "a.markdown",
+        ] {
             let path = PathBuf::from(format!("C:\\tmp\\{name}"));
-            assert!(matches!(classify_local_file(&path, None), LinkAction::ConfirmOpenFile(_)), "{name}");
+            assert!(
+                matches!(
+                    classify_local_file(&path, None),
+                    LinkAction::ConfirmOpenFile(_)
+                ),
+                "{name}"
+            );
         }
         for name in ["a.mrc", "a.MRC"] {
             let path = PathBuf::from(format!("C:\\tmp\\{name}"));
-            assert!(matches!(classify_local_file(&path, None), LinkAction::OpenMarc(_)), "{name}");
+            assert!(
+                matches!(classify_local_file(&path, None), LinkAction::OpenMarc(_)),
+                "{name}"
+            );
         }
     }
 
     #[test]
     fn test_page_messages_are_parsed_exactly() {
-        let m = parse_page_message(r#"{"type":"openLink","url":"https://x/\"close\"?a=\u00e9&b=\ud83d\ude80"}"#).unwrap();
+        let m = parse_page_message(
+            r#"{"type":"openLink","url":"https://x/\"close\"?a=\u00e9&b=\ud83d\ude80"}"#,
+        )
+        .unwrap();
         assert_eq!(m["type"], "openLink");
         assert_eq!(m["url"], "https://x/\"close\"?a=é&b=🚀");
         // a value of "close" in another field is not a close message
@@ -591,7 +824,10 @@ mod tests {
             r#"{"type":"bad \x escape"}"#,
             "{\"type\":\"raw\u{1}control\"}",
         ] {
-            assert!(parse_page_message(json).is_none(), "{json:?} must be rejected");
+            assert!(
+                parse_page_message(json).is_none(),
+                "{json:?} must be rejected"
+            );
         }
     }
 }

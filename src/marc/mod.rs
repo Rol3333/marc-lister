@@ -64,6 +64,6 @@ pub use directory::{Directory, DirectoryEntry};
 pub use encoding::Encoding;
 pub use fields::{ControlField, DataField, Field, Subfield};
 pub use record::{
-    Leader, MarcFile, MarcRecord, ParseError, ParseErrorKind, ParseWarning, ParseWarningKind,
-    RecordIndex, FIELD_TERMINATOR, LEADER_LEN, RECORD_TERMINATOR, SUBFIELD_DELIMITER,
+    FIELD_TERMINATOR, LEADER_LEN, Leader, MarcFile, MarcRecord, ParseError, ParseErrorKind,
+    ParseWarning, ParseWarningKind, RECORD_TERMINATOR, RecordIndex, SUBFIELD_DELIMITER,
 };

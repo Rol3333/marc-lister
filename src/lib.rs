@@ -113,7 +113,9 @@ pub extern "system" fn ListSetDefaultParams(dps: *const ListDefaultParamStruct) 
 /// MAX_PATH).
 #[cfg(windows)]
 fn ini_folder_from_default_ini_name(name: &[c_char; 260]) -> Result<std::path::PathBuf, String> {
-    use windows::Win32::Globalization::{CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar};
+    use windows::Win32::Globalization::{
+        CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar,
+    };
     let bytes: Vec<u8> = name.iter().map(|&c| c as u8).collect();
     let len = bytes
         .iter()
@@ -123,7 +125,14 @@ fn ini_folder_from_default_ini_name(name: &[c_char; 260]) -> Result<std::path::P
         return Err("The host reported an empty settings path".to_string());
     }
     let mut wide = vec![0u16; len * 2 + 1];
-    let n = unsafe { MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), &bytes[..len], Some(&mut wide)) };
+    let n = unsafe {
+        MultiByteToWideChar(
+            CP_ACP,
+            MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0),
+            &bytes[..len],
+            Some(&mut wide),
+        )
+    };
     if n <= 0 {
         return Err("The host's settings path could not be read".to_string());
     }
@@ -154,7 +163,9 @@ pub extern "system" fn ListLoad(
     show_flags: c_int,
 ) -> HWND {
     // The host passes the ANSI version's path in the Windows code page.
-    let Some(file_path) = (unsafe { ansi_to_string(file_to_load) }) else { return HWND::default() };
+    let Some(file_path) = (unsafe { ansi_to_string(file_to_load) }) else {
+        return HWND::default();
+    };
 
     let dark_mode = (show_flags & LCP_DARKMODE) != 0;
     load_marc_file(parent_win, &file_path, dark_mode)
@@ -307,7 +318,9 @@ pub extern "system" fn ListSearchTextW(
 /// A NUL-terminated string in the Windows code page.
 #[cfg(windows)]
 unsafe fn ansi_to_string(text: *const c_char) -> Option<String> {
-    use windows::Win32::Globalization::{CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar};
+    use windows::Win32::Globalization::{
+        CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS, MultiByteToWideChar,
+    };
     if text.is_null() {
         return None;
     }
@@ -320,7 +333,14 @@ unsafe fn ansi_to_string(text: *const c_char) -> Option<String> {
         return None;
     }
     let mut wide = vec![0u16; len as usize];
-    let written = unsafe { MultiByteToWideChar(CP_ACP, MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0), bytes, Some(&mut wide)) };
+    let written = unsafe {
+        MultiByteToWideChar(
+            CP_ACP,
+            MULTI_BYTE_TO_WIDE_CHAR_FLAGS(0),
+            bytes,
+            Some(&mut wide),
+        )
+    };
     (written == len).then(|| String::from_utf16_lossy(&wide))
 }
 
@@ -386,7 +406,10 @@ fn print(list_win: HWND) -> c_int {
     match viewer::show_print_ui(list_win) {
         Ok(()) => LISTPLUGIN_OK,
         Err(e) => {
-            viewer::show_error(list_win, &format!("Could not open the print dialog:\n\n{e}"));
+            viewer::show_error(
+                list_win,
+                &format!("Could not open the print dialog:\n\n{e}"),
+            );
             LISTPLUGIN_ERROR
         }
     }
@@ -408,46 +431,117 @@ mod tests {
     // (wincmd.ini's folder).
     #[test]
     fn test_ini_folder_is_the_folder_of_default_ini_name() {
-        let folder = ini_folder_from_default_ini_name(&ini_name(b"C:\\Users\\x\\AppData\\Roaming\\GHISLER\\lsplugin.ini")).unwrap();
-        assert_eq!(folder, std::path::PathBuf::from("C:\\Users\\x\\AppData\\Roaming\\GHISLER"));
+        let folder = ini_folder_from_default_ini_name(&ini_name(
+            b"C:\\Users\\x\\AppData\\Roaming\\GHISLER\\lsplugin.ini",
+        ))
+        .unwrap();
+        assert_eq!(
+            folder,
+            std::path::PathBuf::from("C:\\Users\\x\\AppData\\Roaming\\GHISLER")
+        );
     }
 
     #[test]
     fn test_unusable_default_ini_names_are_rejected() {
-        assert!(ini_folder_from_default_ini_name(&ini_name(b"")).unwrap_err().contains("empty"));
-        assert!(ini_folder_from_default_ini_name(&[b'a' as c_char; 260]).unwrap_err().contains("not terminated"));
-        assert!(ini_folder_from_default_ini_name(&ini_name(b"lsplugin.ini")).unwrap_err().contains("no folder"));
+        assert!(
+            ini_folder_from_default_ini_name(&ini_name(b""))
+                .unwrap_err()
+                .contains("empty")
+        );
+        assert!(
+            ini_folder_from_default_ini_name(&[b'a' as c_char; 260])
+                .unwrap_err()
+                .contains("not terminated")
+        );
+        assert!(
+            ini_folder_from_default_ini_name(&ini_name(b"lsplugin.ini"))
+                .unwrap_err()
+                .contains("no folder")
+        );
     }
 
     // #59: the host's search flags (listplug.h).
     #[test]
     fn test_search_flags_follow_the_wlx_sdk() {
-        let none = SearchFlags { find_first: false, match_case: false, whole_words: false, backwards: false };
+        let none = SearchFlags {
+            find_first: false,
+            match_case: false,
+            whole_words: false,
+            backwards: false,
+        };
         assert_eq!(search_flags(0), none);
-        assert_eq!(search_flags(1), SearchFlags { find_first: true, ..none });
-        assert_eq!(search_flags(2), SearchFlags { match_case: true, ..none });
-        assert_eq!(search_flags(4), SearchFlags { whole_words: true, ..none });
-        assert_eq!(search_flags(8), SearchFlags { backwards: true, ..none });
-        assert_eq!(search_flags(15), SearchFlags { find_first: true, match_case: true, whole_words: true, backwards: true });
+        assert_eq!(
+            search_flags(1),
+            SearchFlags {
+                find_first: true,
+                ..none
+            }
+        );
+        assert_eq!(
+            search_flags(2),
+            SearchFlags {
+                match_case: true,
+                ..none
+            }
+        );
+        assert_eq!(
+            search_flags(4),
+            SearchFlags {
+                whole_words: true,
+                ..none
+            }
+        );
+        assert_eq!(
+            search_flags(8),
+            SearchFlags {
+                backwards: true,
+                ..none
+            }
+        );
+        assert_eq!(
+            search_flags(15),
+            SearchFlags {
+                find_first: true,
+                match_case: true,
+                whole_words: true,
+                backwards: true
+            }
+        );
     }
 
     #[test]
     fn test_search_script_passes_the_options_and_the_text_safely() {
         let flags = search_flags(LCS_MATCHCASE | LCS_BACKWARDS);
         let script = search_script("a\"b</x>\\", flags);
-        let expected = concat!("window.find(\"a\\\"b\\u", "003c/x\\u", "003e\\\\\", true, true, false, false, false, false)");
+        let expected = concat!(
+            "window.find(\"a\\\"b\\u",
+            "003c/x\\u",
+            "003e\\\\\", true, true, false, false, false, false)"
+        );
         assert!(script.contains(expected), "{script}");
-        assert!(!script.contains("removeAllRanges"), "find next continues after the current match");
+        assert!(
+            !script.contains("removeAllRanges"),
+            "find next continues after the current match"
+        );
         let first = search_script("x", search_flags(LCS_FINDFIRST));
-        assert!(first.contains("removeAllRanges") && first.contains("r.collapse(true)"), "starts at the top");
+        assert!(
+            first.contains("removeAllRanges") && first.contains("r.collapse(true)"),
+            "starts at the top"
+        );
         let first_back = search_script("x", search_flags(LCS_FINDFIRST | LCS_BACKWARDS));
-        assert!(first_back.contains("r.collapse(false)"), "backwards starts at the bottom");
+        assert!(
+            first_back.contains("r.collapse(false)"),
+            "backwards starts at the bottom"
+        );
     }
 
     #[test]
     fn test_ansi_search_text_uses_the_windows_code_page() {
         let text = std::ffi::CString::new("plain text").unwrap();
-        assert_eq!(unsafe { ansi_to_string(text.as_ptr()) }.as_deref(), Some("plain text"));
+        assert_eq!(
+            unsafe { ansi_to_string(text.as_ptr()) }.as_deref(),
+            Some("plain text")
+        );
         assert_eq!(unsafe { ansi_to_string(std::ptr::null()) }, None);
     }
 }

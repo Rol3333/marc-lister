@@ -29,7 +29,10 @@ pub fn stamp(path: &Path) -> Option<Stamp> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0);
-    Some(Stamp { written, size: meta.len() })
+    Some(Stamp {
+        written,
+        size: meta.len(),
+    })
 }
 
 /// The file being watched.
@@ -44,7 +47,11 @@ pub struct Watch {
 impl Watch {
     /// Start watching `path`, as it is now (the version being shown).
     pub fn new(path: &Path, now: Option<Stamp>) -> Self {
-        Watch { path: path.to_path_buf(), shown: now, pending: None }
+        Watch {
+            path: path.to_path_buf(),
+            shown: now,
+            pending: None,
+        }
     }
 
     /// One timer tick with the file's stamp now. Returns true when the page
@@ -94,7 +101,8 @@ mod tests {
 
     #[test]
     fn test_stamp_reads_size_and_time_only() {
-        let dir = std::env::temp_dir().join(format!("marc-lister-watch-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("marc-lister-watch-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("a.md");
         std::fs::write(&file, "one").unwrap();

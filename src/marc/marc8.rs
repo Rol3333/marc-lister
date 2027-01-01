@@ -45,7 +45,10 @@ struct Designation {
 
 impl Designation {
     fn single(id: u8) -> Designation {
-        Designation { id, multibyte: false }
+        Designation {
+            id,
+            multibyte: false,
+        }
     }
 
     /// The mapping for `byte`, or None when the byte is not in this set.
@@ -142,7 +145,10 @@ pub fn marc8_to_unicode(bytes: &[u8]) -> (String, usize) {
 /// (single-byte G0/G1), `ESC $ ( F` and `ESC $ ) F` (multibyte G0/G1 —
 /// only EACC exists, which maps to the lossy path), and `ESC s`, a
 /// real-world variant meaning "back to Basic Latin".
-fn designation(bytes: &[u8], pos: usize) -> Option<(Option<Designation>, Option<Designation>, usize)> {
+fn designation(
+    bytes: &[u8],
+    pos: usize,
+) -> Option<(Option<Designation>, Option<Designation>, usize)> {
     let mut g0 = None;
     let mut g1 = None;
     // `i` ends up just past the last byte of the sequence.
@@ -159,8 +165,15 @@ fn designation(bytes: &[u8], pos: usize) -> Option<(Option<Designation>, Option<
         i += 1;
         let id = *bytes.get(i)?;
         i += 1;
-        let set = Designation { id, multibyte: id == EACC };
-        if to_g0 { g0 = Some(set); } else { g1 = Some(set); }
+        let set = Designation {
+            id,
+            multibyte: id == EACC,
+        };
+        if to_g0 {
+            g0 = Some(set);
+        } else {
+            g1 = Some(set);
+        }
     } else {
         match bytes.get(i)? {
             &b'(' | &b')' => {
@@ -168,7 +181,11 @@ fn designation(bytes: &[u8], pos: usize) -> Option<(Option<Designation>, Option<
                 let id = *bytes.get(i + 1)?;
                 i += 2;
                 let set = Designation::single(id);
-                if to_g0 { g0 = Some(set); } else { g1 = Some(set); }
+                if to_g0 {
+                    g0 = Some(set);
+                } else {
+                    g1 = Some(set);
+                }
             }
             // 's': back to Basic Latin (seen in real data; pymarc reads it
             // the same way).
@@ -297,13 +314,24 @@ mod tests {
         // graphic planes first, because bytes above 0x7F always come from
         // G1 — designating only G0 would test the wrong plane for sets
         // living in the high range (e.g. Extended Arabic).
-        for id in [0x42, 0x45, 0x32, 0x33, 0x34, 0x4E, 0x51, 0x53, 0x62, 0x67, 0x70] {
+        for id in [
+            0x42, 0x45, 0x32, 0x33, 0x34, 0x4E, 0x51, 0x53, 0x62, 0x67, 0x70,
+        ] {
             let Some(set) = charset(id) else { continue };
             for mapping in set {
                 let bytes = [ESCAPE, b'(', id, ESCAPE, b')', id, mapping.byte];
                 let (text, unmapped) = marc8_to_unicode(&bytes);
-                assert_eq!(unmapped, 0, "0x{byte:02X} in set 0x{id:02X}", byte = mapping.byte);
-                assert!(text.contains(mapping.ch), "set 0x{id:02X} byte 0x{:02X}", mapping.byte);
+                assert_eq!(
+                    unmapped,
+                    0,
+                    "0x{byte:02X} in set 0x{id:02X}",
+                    byte = mapping.byte
+                );
+                assert!(
+                    text.contains(mapping.ch),
+                    "set 0x{id:02X} byte 0x{:02X}",
+                    mapping.byte
+                );
             }
         }
     }

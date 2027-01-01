@@ -13,16 +13,18 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+};
 use windows::Win32::UI::Controls::{
     SetWindowTheme, TOOLTIPS_CLASSW, TTF_ABSOLUTE, TTF_TRACK, TTF_TRANSPARENT, TTM_ADDTOOLW,
     TTM_SETMAXTIPWIDTH, TTM_TRACKACTIVATE, TTM_TRACKPOSITION, TTM_UPDATETIPTEXTW, TTS_ALWAYSTIP,
     TTS_NOPREFIX, TTTOOLINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetCursorPos, GetWindowRect, KillTimer, SPI_GETMOUSEHOVERTIME, SendMessageW,
-    SetTimer, SystemParametersInfoW, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOW_STYLE,
-    WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DestroyWindow, GetCursorPos, GetWindowRect, KillTimer, SPI_GETMOUSEHOVERTIME,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageW, SetTimer, SystemParametersInfoW,
+    WINDOW_STYLE, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -36,9 +38,13 @@ pub fn describe(href: &str, action: &LinkAction) -> String {
     }
     match action {
         LinkAction::OpenExternal(url) => url.clone(),
-        LinkAction::OpenMarc(path) | LinkAction::ConfirmOpenFile(path) => path.display().to_string(),
+        LinkAction::OpenMarc(path) | LinkAction::ConfirmOpenFile(path) => {
+            path.display().to_string()
+        }
         LinkAction::ConfirmOpenNetwork { path, .. } => path.display().to_string(),
-        LinkAction::Program { path, .. } => format!("{} (program: Ctrl+click to run)", path.display()),
+        LinkAction::Program { path, .. } => {
+            format!("{} (program: Ctrl+click to run)", path.display())
+        }
         LinkAction::Refuse { target, .. } => format!("{target} (not opened)"),
     }
 }
@@ -53,7 +59,9 @@ pub fn fragment_of(url: &str) -> Option<&str> {
 pub fn describe_url(url: &str, href: &str, action: &LinkAction) -> String {
     let text = describe(href, action);
     match (action, fragment_of(url)) {
-        (LinkAction::OpenMarc(_), Some(fragment)) if !href.starts_with('#') => format!("{text}{fragment}"),
+        (LinkAction::OpenMarc(_), Some(fragment)) if !href.starts_with('#') => {
+            format!("{text}{fragment}")
+        }
         _ => text,
     }
 }
@@ -103,12 +111,23 @@ fn create(owner: HWND, dark: bool) -> Option<HWND> {
     }
     .ok()?;
     if dark {
-        let _ = unsafe { SetWindowTheme(window, windows::core::w!("DarkMode_Explorer"), PCWSTR::null()) };
+        let _ = unsafe {
+            SetWindowTheme(
+                window,
+                windows::core::w!("DarkMode_Explorer"),
+                PCWSTR::null(),
+            )
+        };
     }
     let mut empty = [0u16; 1];
     let info = tool_info(owner, empty.as_mut_ptr());
     unsafe {
-        SendMessageW(window, TTM_ADDTOOLW, None, Some(LPARAM(&info as *const _ as isize)));
+        SendMessageW(
+            window,
+            TTM_ADDTOOLW,
+            None,
+            Some(LPARAM(&info as *const _ as isize)),
+        );
     }
     Some(window)
 }
@@ -150,13 +169,23 @@ pub fn show_at(owner: HWND, text: &str, dark: bool, at: POINT) {
 fn show_tip(owner: HWND, text: &str, dark: bool) {
     let key = owner.0 as isize;
     let existing = TIPS.with(|t| t.borrow().get(&key).copied());
-    let Some(window) = existing.or_else(|| create(owner, dark)) else { return };
+    let Some(window) = existing.or_else(|| create(owner, dark)) else {
+        return;
+    };
     TIPS.with(|t| t.borrow_mut().insert(key, window));
     hide_window(window);
-    let mut wide: Vec<u16> = wrap_for_display(text).encode_utf16().chain(std::iter::once(0)).collect();
+    let mut wide: Vec<u16> = wrap_for_display(text)
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
     let info = tool_info(owner, wide.as_mut_ptr());
     unsafe {
-        SendMessageW(window, TTM_UPDATETIPTEXTW, None, Some(LPARAM(&info as *const _ as isize)));
+        SendMessageW(
+            window,
+            TTM_UPDATETIPTEXTW,
+            None,
+            Some(LPARAM(&info as *const _ as isize)),
+        );
     }
     let mut delay: u32 = 400;
     let _ = unsafe {
@@ -171,12 +200,24 @@ fn show_tip(owner: HWND, text: &str, dark: bool) {
 }
 
 fn owner_of(window: HWND) -> Option<HWND> {
-    TIPS.with(|t| t.borrow().iter().find(|(_, tip)| **tip == window).map(|(k, _)| HWND(*k as *mut _)))
+    TIPS.with(|t| {
+        t.borrow()
+            .iter()
+            .find(|(_, tip)| **tip == window)
+            .map(|(k, _)| HWND(*k as *mut _))
+    })
 }
 
 fn track_position(window: HWND, x: i32, y: i32) {
     let position = ((y as u32 & 0xFFFF) << 16) | (x as u32 & 0xFFFF);
-    unsafe { SendMessageW(window, TTM_TRACKPOSITION, None, Some(LPARAM(position as isize))) };
+    unsafe {
+        SendMessageW(
+            window,
+            TTM_TRACKPOSITION,
+            None,
+            Some(LPARAM(position as isize)),
+        )
+    };
 }
 
 /// The hover delay is over: show the tooltip below-right of the mouse, then
@@ -186,7 +227,9 @@ fn track_position(window: HWND, x: i32, y: i32) {
 unsafe extern "system" fn show_now(window: HWND, _msg: u32, id: usize, _time: u32) {
     unsafe {
         let _ = KillTimer(Some(window), id);
-        let Some(owner) = owner_of(window) else { return };
+        let Some(owner) = owner_of(window) else {
+            return;
+        };
         let anchor = ANCHORS.with(|a| a.borrow().get(&(owner.0 as isize)).copied());
         let mut cursor = POINT::default();
         if let Some(at) = anchor {
@@ -195,19 +238,32 @@ unsafe extern "system" fn show_now(window: HWND, _msg: u32, id: usize, _time: u3
             return;
         }
         let monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
-        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
         if !GetMonitorInfoW(monitor, &mut info).as_bool() {
             return;
         }
         let work = info.rcWork;
         let max_width = ((work.right - work.left) * 2 / 3).max(200);
-        SendMessageW(window, TTM_SETMAXTIPWIDTH, None, Some(LPARAM(max_width as isize)));
+        SendMessageW(
+            window,
+            TTM_SETMAXTIPWIDTH,
+            None,
+            Some(LPARAM(max_width as isize)),
+        );
         // Next to the mouse; exactly at the anchor when there is one.
         let (dx, dy) = if anchor.is_some() { (0, 0) } else { (12, 20) };
         track_position(window, cursor.x + dx, cursor.y + dy);
         let mut empty = [0u16; 1];
         let tool = tool_info(owner, empty.as_mut_ptr());
-        SendMessageW(window, TTM_TRACKACTIVATE, Some(WPARAM(1)), Some(LPARAM(&tool as *const _ as isize)));
+        SendMessageW(
+            window,
+            TTM_TRACKACTIVATE,
+            Some(WPARAM(1)),
+            Some(LPARAM(&tool as *const _ as isize)),
+        );
         let mut shown = RECT::default();
         if GetWindowRect(window, &mut shown).is_ok() {
             let (width, height) = (shown.right - shown.left, shown.bottom - shown.top);
@@ -232,7 +288,12 @@ fn hide_window(window: HWND) {
         if let Some(owner) = owner_of(window) {
             let mut empty = [0u16; 1];
             let tool = tool_info(owner, empty.as_mut_ptr());
-            SendMessageW(window, TTM_TRACKACTIVATE, Some(WPARAM(0)), Some(LPARAM(&tool as *const _ as isize)));
+            SendMessageW(
+                window,
+                TTM_TRACKACTIVATE,
+                Some(WPARAM(0)),
+                Some(LPARAM(&tool as *const _ as isize)),
+            );
         }
     }
 }
@@ -267,7 +328,10 @@ mod tests {
     #[test]
     fn test_describe_shows_what_a_click_opens() {
         let web = LinkAction::OpenExternal("https://xn--pypal-4ve.com/login".to_string());
-        assert_eq!(describe("https://paypal.com", &web), "https://xn--pypal-4ve.com/login");
+        assert_eq!(
+            describe("https://paypal.com", &web),
+            "https://xn--pypal-4ve.com/login"
+        );
         let md = LinkAction::OpenMarc(PathBuf::from(r"C:\docs\b.md"));
         assert_eq!(describe("b.md", &md), r"C:\docs\b.md");
         let file = LinkAction::ConfirmOpenFile(PathBuf::from(r"D:\pictures\x.png"));
@@ -276,11 +340,26 @@ mod tests {
             path: PathBuf::from(r"\\server\share\x.md"),
             location: r"\\server\share".to_string(),
         };
-        assert_eq!(describe("file://server/share/x.md", &network), r"\\server\share\x.md");
-        let program = LinkAction::Program { path: PathBuf::from(r"C:\docs\run.exe"), location: None };
-        assert_eq!(describe("run.exe", &program), r"C:\docs\run.exe (program: Ctrl+click to run)");
-        let refused = LinkAction::Refuse { target: "ms-msdt:/id x".to_string(), reason: crate::links::REFUSED_LINK_TYPE };
-        assert_eq!(describe("ms-msdt:/id x", &refused), "ms-msdt:/id x (not opened)");
+        assert_eq!(
+            describe("file://server/share/x.md", &network),
+            r"\\server\share\x.md"
+        );
+        let program = LinkAction::Program {
+            path: PathBuf::from(r"C:\docs\run.exe"),
+            location: None,
+        };
+        assert_eq!(
+            describe("run.exe", &program),
+            r"C:\docs\run.exe (program: Ctrl+click to run)"
+        );
+        let refused = LinkAction::Refuse {
+            target: "ms-msdt:/id x".to_string(),
+            reason: crate::links::REFUSED_LINK_TYPE,
+        };
+        assert_eq!(
+            describe("ms-msdt:/id x", &refused),
+            "ms-msdt:/id x (not opened)"
+        );
         assert_eq!(describe("#install", &md), "#install");
     }
 
@@ -295,20 +374,49 @@ mod tests {
         for line in wrapped.split("\r\n") {
             assert!(line.chars().count() <= LINE_CHARS * 3 / 2, "{line}");
         }
-        assert!(wrapped.split("\r\n").all(|l| l.ends_with('\\') || l.ends_with("file.md")), "{wrapped}");
+        assert!(
+            wrapped
+                .split("\r\n")
+                .all(|l| l.ends_with('\\') || l.ends_with("file.md")),
+            "{wrapped}"
+        );
         let no_separator = "x".repeat(400);
-        assert_eq!(wrap_for_display(&no_separator).replace("\r\n", ""), no_separator);
-        assert!(wrap_for_display(&no_separator).split("\r\n").all(|l| l.len() <= LINE_CHARS * 3 / 2));
+        assert_eq!(
+            wrap_for_display(&no_separator).replace("\r\n", ""),
+            no_separator
+        );
+        assert!(
+            wrap_for_display(&no_separator)
+                .split("\r\n")
+                .all(|l| l.len() <= LINE_CHARS * 3 / 2)
+        );
     }
 
     #[test]
     fn test_links_to_a_heading_in_another_document_show_the_heading() {
         let md = LinkAction::OpenMarc(PathBuf::from(r"C:\docs\b.md"));
-        assert_eq!(describe_url("https://marc-lister.example/docs/b.md#setup", "b.md#setup", &md), r"C:\docs\b.md#setup");
-        assert_eq!(describe_url("https://marc-lister.example/docs/b.md#", "b.md#", &md), r"C:\docs\b.md");
-        assert_eq!(describe_url("https://marc-lister.example/docs/a.md#top", "#top", &md), "#top");
+        assert_eq!(
+            describe_url(
+                "https://marc-lister.example/docs/b.md#setup",
+                "b.md#setup",
+                &md
+            ),
+            r"C:\docs\b.md#setup"
+        );
+        assert_eq!(
+            describe_url("https://marc-lister.example/docs/b.md#", "b.md#", &md),
+            r"C:\docs\b.md"
+        );
+        assert_eq!(
+            describe_url("https://marc-lister.example/docs/a.md#top", "#top", &md),
+            "#top"
+        );
         let long = format!(r"C:\{}\file.md", "folder\\".repeat(40));
         let action = LinkAction::OpenMarc(PathBuf::from(&long));
-        assert_eq!(describe_url("x", "x", &action), long, "shown in full, never cut off");
+        assert_eq!(
+            describe_url("x", "x", &action),
+            long,
+            "shown in full, never cut off"
+        );
     }
 }

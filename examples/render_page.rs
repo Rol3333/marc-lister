@@ -14,9 +14,7 @@
 //!
 //! Platform-independent: only `crate::marc` and `crate::html` are used.
 
-use marc_lister_wlx::html::render::{
-    RenderOptions, not_marc_page, parse_error_page, record_page,
-};
+use marc_lister_wlx::html::render::{RenderOptions, not_marc_page, parse_error_page, record_page};
 use marc_lister_wlx::html::templates::{PageLook, wrap_html};
 use marc_lister_wlx::marc::RecordIndex;
 
@@ -64,7 +62,14 @@ fn main() {
                     .filter(|(i, _)| *i == number)
                     .map(|(_, warning)| warning.clone())
                     .collect();
-                record_page(&record, number, count, &walk_warnings, &index.errors, &RenderOptions::default())
+                record_page(
+                    &record,
+                    number,
+                    count,
+                    &walk_warnings,
+                    &index.errors,
+                    &RenderOptions::default(),
+                )
             }
             Err(e) => parse_error_page(&file, &e, &bytes, number, count),
         }

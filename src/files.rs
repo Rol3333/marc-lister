@@ -15,7 +15,9 @@ use std::path::Path;
 /// renaming and deleting the file while MARC Lister has it open.
 pub fn open_read_only(path: &Path) -> std::io::Result<File> {
     use std::os::windows::fs::OpenOptionsExt;
-    use windows::Win32::Storage::FileSystem::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
+    use windows::Win32::Storage::FileSystem::{
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
     std::fs::OpenOptions::new()
         .read(true)
         .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE).0)
@@ -37,7 +39,8 @@ mod tests {
 
     #[test]
     fn test_files_are_opened_read_only_and_never_in_the_way() {
-        let dir = std::env::temp_dir().join(format!("marc-lister-files-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("marc-lister-files-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("record.mrc");
         std::fs::write(&file, b"00968nam a2200265 i 4500").unwrap();
@@ -45,7 +48,10 @@ mod tests {
         let mut open = open_read_only(&file).unwrap();
         // MARC Lister's handle can only read.
         use std::io::Write;
-        assert!(open.write_all(b"x").is_err(), "MARC Lister's handle cannot write");
+        assert!(
+            open.write_all(b"x").is_err(),
+            "MARC Lister's handle cannot write"
+        );
         // Another program can still read, write, rename and delete the file.
         assert_eq!(std::fs::read(&file).unwrap(), b"00968nam a2200265 i 4500");
         std::fs::write(&file, b"changed").unwrap();

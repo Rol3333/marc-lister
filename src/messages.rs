@@ -44,11 +44,27 @@ pub const NO: &str = "no";
 
 impl Message {
     pub fn error(text: impl Into<String>) -> Self {
-        Message { tone: Tone::Error, text: text.into(), buttons: vec![Button { choice: OK, label: "OK".into() }], safe: OK }
+        Message {
+            tone: Tone::Error,
+            text: text.into(),
+            buttons: vec![Button {
+                choice: OK,
+                label: "OK".into(),
+            }],
+            safe: OK,
+        }
     }
 
     pub fn warning(text: impl Into<String>) -> Self {
-        Message { tone: Tone::Warning, text: text.into(), buttons: vec![Button { choice: OK, label: "OK".into() }], safe: OK }
+        Message {
+            tone: Tone::Warning,
+            text: text.into(),
+            buttons: vec![Button {
+                choice: OK,
+                label: "OK".into(),
+            }],
+            safe: OK,
+        }
     }
 
     /// A question: `yes_label` does it, Cancel (the safe answer) doesn't.
@@ -56,7 +72,16 @@ impl Message {
         Message {
             tone,
             text: text.into(),
-            buttons: vec![Button { choice: YES, label: yes_label.into() }, Button { choice: NO, label: "Cancel".into() }],
+            buttons: vec![
+                Button {
+                    choice: YES,
+                    label: yes_label.into(),
+                },
+                Button {
+                    choice: NO,
+                    label: "Cancel".into(),
+                },
+            ],
             safe: NO,
         }
     }
@@ -76,7 +101,13 @@ pub fn show_json(id: u64, message: &Message, dark: bool) -> String {
     let buttons: Vec<String> = message
         .buttons
         .iter()
-        .map(|b| format!(r#"{{"choice":{},"label":{}}}"#, script_string(b.choice), script_string(&b.label)))
+        .map(|b| {
+            format!(
+                r#"{{"choice":{},"label":{}}}"#,
+                script_string(b.choice),
+                script_string(&b.label)
+            )
+        })
         .collect();
     format!(
         r#"{{"type":"showMessage","id":"{id}","tone":"{tone}","dark":{dark},"text":{},"buttons":[{}],"safe":{}}}"#,
@@ -101,7 +132,10 @@ pub struct Item<A> {
 
 impl<A> Default for Pending<A> {
     fn default() -> Self {
-        Pending { next: 1, items: HashMap::new() }
+        Pending {
+            next: 1,
+            items: HashMap::new(),
+        }
     }
 }
 
@@ -109,7 +143,14 @@ impl<A> Pending<A> {
     pub fn add(&mut self, message: Message, action: Option<A>) -> u64 {
         let id = self.next;
         self.next += 1;
-        self.items.insert(id, Item { message, action, shown: false });
+        self.items.insert(
+            id,
+            Item {
+                message,
+                action,
+                shown: false,
+            },
+        );
         id
     }
 
@@ -125,7 +166,11 @@ impl<A> Pending<A> {
     /// finished either way.
     pub fn answer(&mut self, id: u64, choice: &str) -> Option<A> {
         let item = self.items.remove(&id)?;
-        if choice == YES && item.message.is_question() { item.action } else { None }
+        if choice == YES && item.message.is_question() {
+            item.action
+        } else {
+            None
+        }
     }
 
     /// The page didn't confirm in time: the message, to show in a message box.
@@ -156,11 +201,20 @@ mod tests {
     fn test_show_json_is_json_with_text_as_strings() {
         let m = Message::confirm(Tone::Warning, "Open <x>?\n\"C:\\a.pdf\"", "Open");
         let json = show_json(7, &m, true);
-        assert!(json.starts_with(r#"{"type":"showMessage","id":"7","tone":"warning","dark":true,"#), "{json}");
-        assert!(json.contains(r#""text":"Open \u003cx\u003e?\n\"C:\\a.pdf\"""#), "{json}");
+        assert!(
+            json.starts_with(r#"{"type":"showMessage","id":"7","tone":"warning","dark":true,"#),
+            "{json}"
+        );
+        assert!(
+            json.contains(r#""text":"Open \u003cx\u003e?\n\"C:\\a.pdf\"""#),
+            "{json}"
+        );
         assert!(json.contains(r#""buttons":[{"choice":"yes","label":"Open"},{"choice":"no","label":"Cancel"}],"safe":"no""#), "{json}");
         let e = show_json(1, &Message::error("x"), false);
-        assert!(e.contains(r#""tone":"error","dark":false"#) && e.contains(r#"[{"choice":"ok","label":"OK"}],"safe":"ok""#));
+        assert!(
+            e.contains(r#""tone":"error","dark":false"#)
+                && e.contains(r#"[{"choice":"ok","label":"OK"}],"safe":"ok""#)
+        );
     }
 
     // Only "yes" to a question MARC Lister asked runs its action, and only once.
@@ -168,7 +222,11 @@ mod tests {
     fn test_only_yes_to_our_own_question_runs_the_action() {
         let mut p: Pending<&str> = Pending::default();
         let id = p.add(Message::confirm(Tone::Warning, "Run?", "Run"), Some("run"));
-        assert_eq!(p.answer(id + 100, YES), None, "an id MARC Lister never sent");
+        assert_eq!(
+            p.answer(id + 100, YES),
+            None,
+            "an id MARC Lister never sent"
+        );
         assert_eq!(p.answer(id, YES), Some("run"));
         assert_eq!(p.answer(id, YES), None, "answered already");
         let id = p.add(Message::confirm(Tone::Warning, "Run?", "Run"), Some("run"));
@@ -187,11 +245,18 @@ mod tests {
         let a = p.add(Message::error("a"), None);
         let b = p.add(Message::error("b"), None);
         p.shown(b);
-        assert_eq!(p.not_shown(a).map(|i| i.message.text), Some("a".to_string()));
+        assert_eq!(
+            p.not_shown(a).map(|i| i.message.text),
+            Some("a".to_string())
+        );
         assert!(p.not_shown(a).is_none(), "only once");
         assert!(p.not_shown(b).is_none(), "shown on the page");
         p.page_left();
-        assert_eq!(p.answer(b, OK), None, "a shown message is gone with its page");
+        assert_eq!(
+            p.answer(b, OK),
+            None,
+            "a shown message is gone with its page"
+        );
         assert_eq!(parse_id("12"), Some(12));
         assert_eq!(parse_id("x"), None);
     }

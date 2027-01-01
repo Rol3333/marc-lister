@@ -81,7 +81,12 @@ pub fn is_control_tag(tag: &str) -> bool {
 /// Extract one field from its raw bytes (the field's data, *without* the
 /// trailing field terminator), decoding values per the record's declared
 /// `encoding`.
-pub fn extract_field(tag: &str, data: &[u8], encoding: Encoding, notes: &mut ExtractionNotes) -> Field {
+pub fn extract_field(
+    tag: &str,
+    data: &[u8],
+    encoding: Encoding,
+    notes: &mut ExtractionNotes,
+) -> Field {
     if is_control_tag(tag) {
         let (text, crlf, invalid, unmapped) = decode_text(data, encoding);
         if crlf {
@@ -93,18 +98,31 @@ pub fn extract_field(tag: &str, data: &[u8], encoding: Encoding, notes: &mut Ext
         if unmapped > 0 {
             notes.marc8_unmapped += unmapped;
         }
-        Field::Control(ControlField { tag: tag.to_string(), data: text })
+        Field::Control(ControlField {
+            tag: tag.to_string(),
+            data: text,
+        })
     } else {
         Field::Data(extract_data_field(tag, data, encoding, notes))
     }
 }
 
-fn extract_data_field(tag: &str, data: &[u8], encoding: Encoding, notes: &mut ExtractionNotes) -> DataField {
+fn extract_data_field(
+    tag: &str,
+    data: &[u8],
+    encoding: Encoding,
+    notes: &mut ExtractionNotes,
+) -> DataField {
     let mut subfields = Vec::new();
     if data.len() < 2 {
         // Not even the two indicators: keep the field, visibly empty.
         notes.short_fields.push(tag.to_string());
-        return DataField { tag: tag.to_string(), indicator1: ' ', indicator2: ' ', subfields };
+        return DataField {
+            tag: tag.to_string(),
+            indicator1: ' ',
+            indicator2: ' ',
+            subfields,
+        };
     }
     let indicator1 = data[0] as char;
     let indicator2 = data[1] as char;
@@ -147,7 +165,12 @@ fn extract_data_field(tag: &str, data: &[u8], encoding: Encoding, notes: &mut Ex
         subfields.push(Subfield { code, value });
         pos = value_end;
     }
-    DataField { tag: tag.to_string(), indicator1, indicator2, subfields }
+    DataField {
+        tag: tag.to_string(),
+        indicator1,
+        indicator2,
+        subfields,
+    }
 }
 
 /// Decode a value: strip trailing CR/LF (pollution), then decode per the
@@ -191,7 +214,10 @@ mod tests {
         let field = extract_field("001", b"12345\r\n", Encoding::Utf8, &mut notes);
         assert_eq!(
             field,
-            Field::Control(ControlField { tag: "001".into(), data: "12345".into() })
+            Field::Control(ControlField {
+                tag: "001".into(),
+                data: "12345".into()
+            })
         );
         assert_eq!(notes.crlf_stripped, 1);
     }
@@ -208,8 +234,14 @@ mod tests {
                 indicator1: '1',
                 indicator2: '0',
                 subfields: vec![
-                    Subfield { code: 'a', value: "Title :".into() },
-                    Subfield { code: 'b', value: "subtitle".into() },
+                    Subfield {
+                        code: 'a',
+                        value: "Title :".into()
+                    },
+                    Subfield {
+                        code: 'b',
+                        value: "subtitle".into()
+                    },
                 ],
             })
         );
@@ -222,7 +254,12 @@ mod tests {
         // Shorter than two indicators.
         assert_eq!(
             extract_field("245", b"1", Encoding::Utf8, &mut notes),
-            Field::Data(DataField { tag: "245".into(), indicator1: ' ', indicator2: ' ', subfields: vec![] })
+            Field::Data(DataField {
+                tag: "245".into(),
+                indicator1: ' ',
+                indicator2: ' ',
+                subfields: vec![]
+            })
         );
         // Junk before the first delimiter is skipped (and noted).
         assert_eq!(
@@ -231,7 +268,10 @@ mod tests {
                 tag: "245".into(),
                 indicator1: '1',
                 indicator2: '0',
-                subfields: vec![Subfield { code: 'a', value: "Ok".into() }],
+                subfields: vec![Subfield {
+                    code: 'a',
+                    value: "Ok".into()
+                }],
             })
         );
         // A subfield with an empty value is valid, not junk.
@@ -241,7 +281,10 @@ mod tests {
                 tag: "245".into(),
                 indicator1: '1',
                 indicator2: '0',
-                subfields: vec![Subfield { code: 'a', value: String::new() }],
+                subfields: vec![Subfield {
+                    code: 'a',
+                    value: String::new()
+                }],
             })
         );
         // A delimiter without a code (at the very end) is junk.
@@ -255,7 +298,10 @@ mod tests {
             })
         );
         assert_eq!(notes.short_fields, vec!["245".to_string()]);
-        assert_eq!(notes.junk_fields, vec!["245".to_string(), "245".to_string()]);
+        assert_eq!(
+            notes.junk_fields,
+            vec!["245".to_string(), "245".to_string()]
+        );
     }
 
     #[test]

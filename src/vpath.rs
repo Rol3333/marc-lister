@@ -56,9 +56,16 @@ impl Root {
     pub fn same(&self, other: &Root) -> bool {
         match (self, other) {
             (Root::Disk(a), Root::Disk(b)) => a.eq_ignore_ascii_case(b),
-            (Root::Unc { server: s1, share: h1 }, Root::Unc { server: s2, share: h2 }) => {
-                s1.to_lowercase() == s2.to_lowercase() && h1.to_lowercase() == h2.to_lowercase()
-            }
+            (
+                Root::Unc {
+                    server: s1,
+                    share: h1,
+                },
+                Root::Unc {
+                    server: s2,
+                    share: h2,
+                },
+            ) => s1.to_lowercase() == s2.to_lowercase() && h1.to_lowercase() == h2.to_lowercase(),
             _ => false,
         }
     }
@@ -79,8 +86,16 @@ fn plain_name(name: &str) -> bool {
 
 /// `CON`, `nul.txt`, `COM1.mrc`, `LPT²`, ...: Windows opens the device, not a file.
 fn is_device_name(name: &str) -> bool {
-    let base = name.split('.').next().unwrap_or_default().trim_end_matches(' ').to_ascii_uppercase();
-    if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$") {
+    let base = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    if matches!(
+        base.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
         return true;
     }
     let mut chars = base.chars();
@@ -147,7 +162,9 @@ fn percent_encode(name: &str) -> String {
     let mut encoded = String::with_capacity(name.len());
     for byte in name.bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => encoded.push(byte as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                encoded.push(byte as char)
+            }
             _ => encoded.push_str(&format!("%{byte:02X}")),
         }
     }
@@ -192,9 +209,16 @@ pub fn url_for(path: &Path, doc_root: &Root) -> Option<String> {
         format!("https://{DOCUMENT_HOST}/")
     } else {
         match &root {
-            Root::Disk(letter) => format!("https://drive-{}.{DOCUMENT_HOST}/", letter.to_ascii_lowercase()),
+            Root::Disk(letter) => format!(
+                "https://drive-{}.{DOCUMENT_HOST}/",
+                letter.to_ascii_lowercase()
+            ),
             Root::Unc { server, share } => {
-                format!("https://{UNC_HOST}/{}/{}/", percent_encode(server), percent_encode(share))
+                format!(
+                    "https://{UNC_HOST}/{}/{}/",
+                    percent_encode(server),
+                    percent_encode(share)
+                )
             }
         }
     };
@@ -209,7 +233,9 @@ pub fn document_url(document: &Path) -> Option<String> {
 
 /// `(host, path)` of one of MARC Lister's own URLs, without query and fragment.
 fn virtual_parts(url: &str) -> Option<(String, &str)> {
-    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
     let (host, path) = rest.split_once('/')?;
     let host = host.to_ascii_lowercase();
     if host != DOCUMENT_HOST && !host.ends_with(".marc-lister.example") {
@@ -250,10 +276,14 @@ pub fn resolve(url: &str, document: &Path) -> Option<PathBuf> {
         let share = names.remove(0);
         Root::Unc { server, share }
     } else {
-        let label = host.strip_suffix(".marc-lister.example")?.strip_prefix("drive-")?;
+        let label = host
+            .strip_suffix(".marc-lister.example")?
+            .strip_prefix("drive-")?;
         let mut letters = label.chars();
         match (letters.next(), letters.next()) {
-            (Some(letter), None) if letter.is_ascii_lowercase() => Root::Disk(letter.to_ascii_uppercase()),
+            (Some(letter), None) if letter.is_ascii_lowercase() => {
+                Root::Disk(letter.to_ascii_uppercase())
+            }
             _ => return None,
         }
     };
@@ -307,7 +337,10 @@ pub fn drive_kind(letter: char) -> DriveKind {
     let mut buffer = vec![0u16; 1024];
     let written = unsafe { QueryDosDeviceW(PCWSTR(device.as_ptr()), Some(&mut buffer)) } as usize;
     let target = (written > 0).then(|| {
-        let end = buffer[..written.min(buffer.len())].iter().position(|&c| c == 0).unwrap_or(written);
+        let end = buffer[..written.min(buffer.len())]
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(written);
         String::from_utf16_lossy(&buffer[..end])
     });
     drive_kind_from(drive_type, target.as_deref())
@@ -327,7 +360,11 @@ pub enum Location {
 
 /// Decided from the path text and `probe` alone: never touches the network.
 #[allow(dead_code)] // dormant: the network gate was removed with the standalone viewer (Phase 3/4 may revive it)
-pub fn location(path: &Path, document: &Path, probe: impl Fn(char) -> DriveKind) -> Option<Location> {
+pub fn location(
+    path: &Path,
+    document: &Path,
+    probe: impl Fn(char) -> DriveKind,
+) -> Option<Location> {
     let root = Root::of(path)?;
     if root.same(&Root::of(document)?) {
         return Some(Location::SameRoot);
@@ -358,7 +395,10 @@ fn special_path(path: &str) -> bool {
 
 /// `file:///C:/dir/a%20b.txt` or `file://server/share/x` to a Windows path.
 pub fn file_url_to_path(url: &str) -> Option<PathBuf> {
-    let rest = url.get(..5).filter(|s| s.eq_ignore_ascii_case("file:")).and(url.get(5..))?;
+    let rest = url
+        .get(..5)
+        .filter(|s| s.eq_ignore_ascii_case("file:"))
+        .and(url.get(5..))?;
     let rest = rest.split(['?', '#']).next().unwrap_or_default();
     let decoded = percent_decode(rest)?;
     let path = if let Some(local) = decoded.strip_prefix("///") {
@@ -367,7 +407,9 @@ pub fn file_url_to_path(url: &str) -> Option<PathBuf> {
         let unc = unc.replace('/', "\\");
         match unc.split_once('\\') {
             // file://localhost/C:/x is C:\x
-            Some((host, local)) if host.eq_ignore_ascii_case("localhost") && local.get(1..2) == Some(":") => {
+            Some((host, local))
+                if host.eq_ignore_ascii_case("localhost") && local.get(1..2) == Some(":") =>
+            {
                 local.to_string()
             }
             _ => format!("\\\\{unc}"),
@@ -381,7 +423,10 @@ pub fn file_url_to_path(url: &str) -> Option<PathBuf> {
 /// `X:\...` or `\\...`: an absolute path with a drive letter or a share.
 fn drive_or_unc(path: &str) -> bool {
     let bytes = path.as_bytes();
-    (bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && matches!(bytes[2], b'\\' | b'/'))
+    (bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/'))
         || path.starts_with(r"\\")
 }
 
@@ -392,7 +437,10 @@ fn drive_or_unc(path: &str) -> bool {
 #[allow(dead_code)] // dormant: was used by the standalone viewer's link handling
 pub fn absolute_link_target(dest: &str) -> Option<PathBuf> {
     let dest = dest.trim();
-    if dest.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("file:")) {
+    if dest
+        .get(..5)
+        .is_some_and(|s| s.eq_ignore_ascii_case("file:"))
+    {
         return file_url_to_path(dest);
     }
     if !drive_or_unc(dest) {
@@ -408,11 +456,20 @@ mod tests {
 
     #[test]
     fn test_on_network_from_the_path_text_and_drive_kind() {
-        let probe = |l: char| if l == 'Z' { DriveKind::Network } else { DriveKind::Local };
+        let probe = |l: char| {
+            if l == 'Z' {
+                DriveKind::Network
+            } else {
+                DriveKind::Local
+            }
+        };
         assert!(on_network(Path::new(r"\\server\share\a.mrc"), probe));
         assert!(on_network(Path::new(r"Z:\docs\a.mrc"), probe));
         assert!(!on_network(Path::new(r"C:\docs\a.mrc"), probe));
-        assert!(!on_network(Path::new(r"docs\a.mrc"), probe), "no root: not a network path");
+        assert!(
+            !on_network(Path::new(r"docs\a.mrc"), probe),
+            "no root: not a network path"
+        );
     }
 
     const DOC: &str = r"C:\docs\note.mrc";
@@ -423,35 +480,70 @@ mod tests {
 
     #[test]
     fn test_document_and_its_files_use_the_plain_host_and_backslashes() {
-        assert_eq!(document_url(Path::new(DOC)).as_deref(), Some("https://marc-lister.example/docs/note.mrc"));
-        assert_eq!(resolves("https://marc-lister.example/docs/img/a.png?v=2#x", DOC).as_deref(), Some(r"C:\docs\img\a.png"));
+        assert_eq!(
+            document_url(Path::new(DOC)).as_deref(),
+            Some("https://marc-lister.example/docs/note.mrc")
+        );
+        assert_eq!(
+            resolves("https://marc-lister.example/docs/img/a.png?v=2#x", DOC).as_deref(),
+            Some(r"C:\docs\img\a.png")
+        );
         let share = r"\\server\share\docs\note.mrc";
-        assert_eq!(document_url(Path::new(share)).as_deref(), Some("https://marc-lister.example/docs/note.mrc"));
-        assert_eq!(resolves("https://marc-lister.example/docs/a.png", share).as_deref(), Some(r"\\server\share\docs\a.png"));
+        assert_eq!(
+            document_url(Path::new(share)).as_deref(),
+            Some("https://marc-lister.example/docs/note.mrc")
+        );
+        assert_eq!(
+            resolves("https://marc-lister.example/docs/a.png", share).as_deref(),
+            Some(r"\\server\share\docs\a.png")
+        );
     }
 
     #[test]
     fn test_names_with_spaces_and_non_ascii_round_trip() {
         let image = r"C:\Dokumenty\poznámky\snímek obrazovky.png";
         let url = url_for(Path::new(image), &Root::Disk('C')).unwrap();
-        assert_eq!(url, "https://marc-lister.example/Dokumenty/pozn%C3%A1mky/sn%C3%ADmek%20obrazovky.png");
+        assert_eq!(
+            url,
+            "https://marc-lister.example/Dokumenty/pozn%C3%A1mky/sn%C3%ADmek%20obrazovky.png"
+        );
         assert_eq!(resolves(&url, DOC).as_deref(), Some(image));
         // A '%' in a real name survives.
         let percent = r"C:\docs\100%.png";
-        assert_eq!(resolves(&url_for(Path::new(percent), &Root::Disk('C')).unwrap(), DOC).as_deref(), Some(percent));
+        assert_eq!(
+            resolves(&url_for(Path::new(percent), &Root::Disk('C')).unwrap(), DOC).as_deref(),
+            Some(percent)
+        );
     }
 
     #[test]
     fn test_other_drives_and_shares_get_their_own_host() {
         let doc_root = Root::Disk('C');
         for (path, url) in [
-            (r"D:\pictures\x.png", "https://drive-d.marc-lister.example/pictures/x.png"),
-            (r"d:\pictures\x.png", "https://drive-d.marc-lister.example/pictures/x.png"),
-            (r"\\server\share\img\x.png", "https://unc.marc-lister.example/server/share/img/x.png"),
+            (
+                r"D:\pictures\x.png",
+                "https://drive-d.marc-lister.example/pictures/x.png",
+            ),
+            (
+                r"d:\pictures\x.png",
+                "https://drive-d.marc-lister.example/pictures/x.png",
+            ),
+            (
+                r"\\server\share\img\x.png",
+                "https://unc.marc-lister.example/server/share/img/x.png",
+            ),
             (r"C:\other\x.png", "https://marc-lister.example/other/x.png"),
         ] {
-            assert_eq!(url_for(Path::new(path), &doc_root).as_deref(), Some(url), "{path}");
-            assert_eq!(resolves(url, DOC).as_deref(), Some(path.replace("d:", "D:").as_str()), "{url}");
+            assert_eq!(
+                url_for(Path::new(path), &doc_root).as_deref(),
+                Some(url),
+                "{path}"
+            );
+            assert_eq!(
+                resolves(url, DOC).as_deref(),
+                Some(path.replace("d:", "D:").as_str()),
+                "{url}"
+            );
         }
         // A document on a share names files on that share with the plain host.
         let share_root = Root::of(Path::new(r"\\SERVER\Share\docs\note.mrc")).unwrap();
@@ -501,7 +593,11 @@ mod tests {
         // Decoded once only: a double-encoded `\` is a literal name on the
         // document's own drive, never a separator.
         assert_eq!(
-            resolves("https://marc-lister.example/%255C%255Cserver%255Cshare%255Cx.png", DOC).as_deref(),
+            resolves(
+                "https://marc-lister.example/%255C%255Cserver%255Cshare%255Cx.png",
+                DOC
+            )
+            .as_deref(),
             Some(r"C:\%5C%5Cserver%5Cshare%5Cx.png")
         );
     }
@@ -509,36 +605,82 @@ mod tests {
     #[test]
     fn test_paths_that_cannot_be_named_get_no_url() {
         let doc_root = Root::Disk('C');
-        for path in [r"\\.\pipe\p", r"\\?\GLOBALROOT\Device\x", r"C:\docs\CON", r"C:\docs\a.png:x", r"C:\docs\x.png.", r"C:\"] {
+        for path in [
+            r"\\.\pipe\p",
+            r"\\?\GLOBALROOT\Device\x",
+            r"C:\docs\CON",
+            r"C:\docs\a.png:x",
+            r"C:\docs\x.png.",
+            r"C:\",
+        ] {
             assert_eq!(url_for(Path::new(path), &doc_root), None, "{path}");
         }
         // `..` stays below the root.
-        assert_eq!(url_for(Path::new(r"D:\a\..\..\..\x.png"), &doc_root).as_deref(), Some("https://drive-d.marc-lister.example/x.png"));
+        assert_eq!(
+            url_for(Path::new(r"D:\a\..\..\..\x.png"), &doc_root).as_deref(),
+            Some("https://drive-d.marc-lister.example/x.png")
+        );
     }
 
     #[test]
     fn test_only_the_plain_host_can_be_a_page() {
         assert!(is_document_origin("https://marc-lister.example/docs/a.mrc"));
         assert!(is_document_origin("https://MARC-LISTER.example/docs/a.mrc"));
-        assert!(!is_document_origin("https://drive-d.marc-lister.example/a.mrc"));
-        assert!(!is_document_origin("https://unc.marc-lister.example/s/h/a.mrc"));
+        assert!(!is_document_origin(
+            "https://drive-d.marc-lister.example/a.mrc"
+        ));
+        assert!(!is_document_origin(
+            "https://unc.marc-lister.example/s/h/a.mrc"
+        ));
         assert!(is_virtual_url("https://unc.marc-lister.example/s/h/a.mrc"));
-        assert!(!is_virtual_url("https://marc-lister.example.evil.com/a.mrc"));
+        assert!(!is_virtual_url(
+            "https://marc-lister.example.evil.com/a.mrc"
+        ));
         assert!(!is_virtual_url("https://example.com/a.mrc"));
     }
 
     #[test]
     fn test_drive_kinds() {
         // GetDriveTypeW values: 0 unknown, 1 no root, 2 removable, 3 fixed, 4 remote, 5 cd, 6 ram disk.
-        assert_eq!(drive_kind_from(3, Some(r"\Device\HarddiskVolume3")), DriveKind::Local);
-        assert_eq!(drive_kind_from(2, Some(r"\Device\HarddiskVolume9")), DriveKind::Local);
-        assert_eq!(drive_kind_from(5, Some(r"\Device\CdRom0")), DriveKind::Local);
+        assert_eq!(
+            drive_kind_from(3, Some(r"\Device\HarddiskVolume3")),
+            DriveKind::Local
+        );
+        assert_eq!(
+            drive_kind_from(2, Some(r"\Device\HarddiskVolume9")),
+            DriveKind::Local
+        );
+        assert_eq!(
+            drive_kind_from(5, Some(r"\Device\CdRom0")),
+            DriveKind::Local
+        );
         assert_eq!(drive_kind_from(6, None), DriveKind::Local);
-        assert_eq!(drive_kind_from(3, Some(r"\??\C:\Users\me\pics")), DriveKind::Local, "subst to a local folder");
-        assert_eq!(drive_kind_from(4, Some(r"\Device\LanmanRedirector\;Z:0000000000012345\server\share")), DriveKind::Network);
-        assert_eq!(drive_kind_from(3, Some(r"\??\UNC\server\share\dir")), DriveKind::Network, "drive letter defined on a share");
-        assert_eq!(drive_kind_from(3, Some(r"\Device\Mup\server\share")), DriveKind::Network);
-        assert_eq!(drive_kind_from(0, None), DriveKind::Network, "unknown counts as network");
+        assert_eq!(
+            drive_kind_from(3, Some(r"\??\C:\Users\me\pics")),
+            DriveKind::Local,
+            "subst to a local folder"
+        );
+        assert_eq!(
+            drive_kind_from(
+                4,
+                Some(r"\Device\LanmanRedirector\;Z:0000000000012345\server\share")
+            ),
+            DriveKind::Network
+        );
+        assert_eq!(
+            drive_kind_from(3, Some(r"\??\UNC\server\share\dir")),
+            DriveKind::Network,
+            "drive letter defined on a share"
+        );
+        assert_eq!(
+            drive_kind_from(3, Some(r"\Device\Mup\server\share")),
+            DriveKind::Network
+        );
+        assert_eq!(
+            drive_kind_from(0, None),
+            DriveKind::Network,
+            "unknown counts as network"
+        );
         assert_eq!(drive_kind_from(1, None), DriveKind::Missing);
     }
 
@@ -556,16 +698,29 @@ mod tests {
         assert_eq!(at(r"D:\x.png"), Some(Location::Local));
         assert_eq!(at(r"Q:\x.png"), Some(Location::Local));
         assert_eq!(at(r"Z:\x.png"), Some(Location::Network("Z:".to_string())));
-        assert_eq!(at(r"\\server\share\x.png"), Some(Location::Network(r"\\server\share".to_string())));
+        assert_eq!(
+            at(r"\\server\share\x.png"),
+            Some(Location::Network(r"\\server\share".to_string()))
+        );
         // A document on a share: the same share is its own root, another is network.
         let on_share = Path::new(r"\\server\share\docs\note.mrc");
-        assert_eq!(location(Path::new(r"\\SERVER\share\img\x.png"), on_share, probe), Some(Location::SameRoot));
+        assert_eq!(
+            location(Path::new(r"\\SERVER\share\img\x.png"), on_share, probe),
+            Some(Location::SameRoot)
+        );
         assert_eq!(
             location(Path::new(r"\\server\other\x.png"), on_share, probe),
             Some(Location::Network(r"\\server\other".to_string()))
         );
         // The document on a network drive: files on that drive are its own root.
-        assert_eq!(location(Path::new(r"Z:\img\x.png"), Path::new(r"Z:\docs\note.mrc"), probe), Some(Location::SameRoot));
+        assert_eq!(
+            location(
+                Path::new(r"Z:\img\x.png"),
+                Path::new(r"Z:\docs\note.mrc"),
+                probe
+            ),
+            Some(Location::SameRoot)
+        );
     }
 
     #[test]
@@ -579,11 +734,25 @@ mod tests {
             (r"\\server\share\x.png", r"\\server\share\x.png"),
             ("file://server/share/x.png", r"\\server\share\x.png"),
         ] {
-            assert_eq!(absolute_link_target(dest), Some(PathBuf::from(path)), "{dest}");
+            assert_eq!(
+                absolute_link_target(dest),
+                Some(PathBuf::from(path)),
+                "{dest}"
+            );
         }
         for dest in [
-            "img/x.png", "../x.png", "/x.png", "#intro", "https://example.com/x.png", "//example.com/x.png",
-            "D:x.png", r"\\?\C:\x.png", r"\\.\pipe\p", "file:////./pipe/p", "file:///%5C%5C.%5Cpipe%5Cp", "mailto:a@b.c",
+            "img/x.png",
+            "../x.png",
+            "/x.png",
+            "#intro",
+            "https://example.com/x.png",
+            "//example.com/x.png",
+            "D:x.png",
+            r"\\?\C:\x.png",
+            r"\\.\pipe\p",
+            "file:////./pipe/p",
+            "file:///%5C%5C.%5Cpipe%5Cp",
+            "mailto:a@b.c",
         ] {
             assert_eq!(absolute_link_target(dest), None, "{dest}");
         }

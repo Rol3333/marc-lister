@@ -47,7 +47,11 @@ impl Directory {
             }
             let length = digit_field(&chunk[3..3 + len_digits])?;
             let start = digit_field(&chunk[3 + len_digits..3 + len_digits + start_digits])?;
-            entries.push(DirectoryEntry { tag: tag.to_string(), length, start });
+            entries.push(DirectoryEntry {
+                tag: tag.to_string(),
+                length,
+                start,
+            });
         }
         Some(Directory { entries })
     }
@@ -110,7 +114,11 @@ pub fn scan_field_spans(data: &[u8]) -> (Vec<(usize, usize)>, usize) {
 /// The error for a structurally unusable record (no field terminators in the
 /// data area).
 pub fn bad_directory_error(offset: usize, detail: &str) -> ParseError {
-    ParseError { kind: ParseErrorKind::BadDirectory, offset, detail: detail.to_string() }
+    ParseError {
+        kind: ParseErrorKind::BadDirectory,
+        offset,
+        detail: detail.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -133,9 +141,18 @@ mod tests {
 
     #[test]
     fn test_malformed_entries_are_rejected() {
-        assert!(Directory::parse(b"xx100001100000", 4, 5).is_none(), "non-digit tag");
-        assert!(Directory::parse(b"00100ab000000", 4, 5).is_none(), "non-digit length");
-        assert!(Directory::parse(b"001000110000x", 4, 5).is_none(), "non-digit start");
+        assert!(
+            Directory::parse(b"xx100001100000", 4, 5).is_none(),
+            "non-digit tag"
+        );
+        assert!(
+            Directory::parse(b"00100ab000000", 4, 5).is_none(),
+            "non-digit length"
+        );
+        assert!(
+            Directory::parse(b"001000110000x", 4, 5).is_none(),
+            "non-digit start"
+        );
         assert!(Directory::parse(b"00100011", 4, 5).is_none(), "ragged area");
     }
 
@@ -147,16 +164,32 @@ mod tests {
         data[25] = FIELD_TERMINATOR;
         let dir = Directory {
             entries: vec![
-                DirectoryEntry { tag: "001".into(), length: 11, start: 0 },
-                DirectoryEntry { tag: "245".into(), length: 15, start: 11 },
+                DirectoryEntry {
+                    tag: "001".into(),
+                    length: 11,
+                    start: 0,
+                },
+                DirectoryEntry {
+                    tag: "245".into(),
+                    length: 15,
+                    start: 11,
+                },
             ],
         };
         assert!(dir.spans_tile_data(&data));
         // A field that does not end at a terminator breaks the tiling.
         let drifted = Directory {
             entries: vec![
-                DirectoryEntry { tag: "001".into(), length: 10, start: 0 },
-                DirectoryEntry { tag: "245".into(), length: 15, start: 11 },
+                DirectoryEntry {
+                    tag: "001".into(),
+                    length: 10,
+                    start: 0,
+                },
+                DirectoryEntry {
+                    tag: "245".into(),
+                    length: 15,
+                    start: 11,
+                },
             ],
         };
         assert!(!drifted.spans_tile_data(&data));

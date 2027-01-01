@@ -40,10 +40,20 @@ impl History {
     /// A document navigation starts. `resolve` maps a new URL to its file.
     /// Returns the document's path, which becomes the current document, or
     /// `None` when MARC Lister doesn't know it (it is then refused elsewhere).
-    pub fn navigate(&mut self, kind: Kind, url: &str, resolve: impl Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
+    pub fn navigate(
+        &mut self,
+        kind: Kind,
+        url: &str,
+        resolve: impl Fn(&str) -> Option<PathBuf>,
+    ) -> Option<PathBuf> {
         let url = document_part(url);
         match kind {
-            Kind::Reload => self.entries.get(self.pos).filter(|e| e.url == url).map(|e| e.path.clone()).or_else(|| resolve(url)),
+            Kind::Reload => self
+                .entries
+                .get(self.pos)
+                .filter(|e| e.url == url)
+                .map(|e| e.path.clone())
+                .or_else(|| resolve(url)),
             Kind::BackOrForward => {
                 if self.pos > 0 && self.entries[self.pos - 1].url == url {
                     self.pos -= 1;
@@ -65,13 +75,20 @@ impl History {
     }
 
     fn push(&mut self, url: &str, path: PathBuf) -> Option<PathBuf> {
-        if self.entries.get(self.pos).is_some_and(|e| e.url == url && e.path == path) {
+        if self
+            .entries
+            .get(self.pos)
+            .is_some_and(|e| e.url == url && e.path == path)
+        {
             return Some(path);
         }
         if !self.entries.is_empty() {
             self.entries.truncate(self.pos + 1);
         }
-        self.entries.push(Entry { url: url.to_string(), path: path.clone() });
+        self.entries.push(Entry {
+            url: url.to_string(),
+            path: path.clone(),
+        });
         self.pos = self.entries.len() - 1;
         Some(path)
     }
@@ -83,7 +100,9 @@ impl History {
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.display().to_string())
 }
 
 /// JSON for `PostWebMessageAsJson`: whether the page can go back, and to what.
@@ -99,7 +118,10 @@ mod tests {
     use super::*;
 
     fn on(drive: &'static str) -> impl Fn(&str) -> Option<PathBuf> {
-        move |url: &str| url.strip_prefix("https://marc-lister.example/").map(|p| PathBuf::from(format!("{drive}\\{}", p.replace('/', "\\"))))
+        move |url: &str| {
+            url.strip_prefix("https://marc-lister.example/")
+                .map(|p| PathBuf::from(format!("{drive}\\{}", p.replace('/', "\\"))))
+        }
     }
 
     // Back to a document on another drive finds its real path again, although
@@ -109,14 +131,29 @@ mod tests {
         let mut h = History::default();
         let a = "https://marc-lister.example/docs/a.mrc";
         let b = "https://marc-lister.example/notes/b.mrc";
-        assert_eq!(h.navigate(Kind::New, a, on("C:")), Some(PathBuf::from(r"C:\docs\a.mrc")));
-        assert_eq!(h.navigate(Kind::New, b, on("D:")), Some(PathBuf::from(r"D:\notes\b.mrc")));
+        assert_eq!(
+            h.navigate(Kind::New, a, on("C:")),
+            Some(PathBuf::from(r"C:\docs\a.mrc"))
+        );
+        assert_eq!(
+            h.navigate(Kind::New, b, on("D:")),
+            Some(PathBuf::from(r"D:\notes\b.mrc"))
+        );
         assert_eq!(h.previous_name().as_deref(), Some("a.mrc"));
         // Back: C:\docs\a.mrc, not D:\docs\a.mrc.
-        assert_eq!(h.navigate(Kind::BackOrForward, a, on("D:")), Some(PathBuf::from(r"C:\docs\a.mrc")));
+        assert_eq!(
+            h.navigate(Kind::BackOrForward, a, on("D:")),
+            Some(PathBuf::from(r"C:\docs\a.mrc"))
+        );
         assert_eq!(h.previous_name(), None);
-        assert_eq!(h.navigate(Kind::BackOrForward, b, on("C:")), Some(PathBuf::from(r"D:\notes\b.mrc")));
-        assert_eq!(h.navigate(Kind::Reload, b, on("C:")), Some(PathBuf::from(r"D:\notes\b.mrc")));
+        assert_eq!(
+            h.navigate(Kind::BackOrForward, b, on("C:")),
+            Some(PathBuf::from(r"D:\notes\b.mrc"))
+        );
+        assert_eq!(
+            h.navigate(Kind::Reload, b, on("C:")),
+            Some(PathBuf::from(r"D:\notes\b.mrc"))
+        );
     }
 
     #[test]
@@ -129,7 +166,11 @@ mod tests {
         h.navigate(Kind::BackOrForward, &u("b"), on("C:"));
         h.navigate(Kind::New, &u("d"), on("C:"));
         assert_eq!(h.previous_name().as_deref(), Some("b.mrc"));
-        assert_eq!(h.navigate(Kind::BackOrForward, &u("c"), on("C:")), Some(PathBuf::from(r"C:\c.mrc")), "unknown entry: resolved as new");
+        assert_eq!(
+            h.navigate(Kind::BackOrForward, &u("c"), on("C:")),
+            Some(PathBuf::from(r"C:\c.mrc")),
+            "unknown entry: resolved as new"
+        );
         // The same document again (a reload by navigation) is one entry.
         h.navigate(Kind::New, &u("c"), on("C:"));
         assert_eq!(h.previous_name().as_deref(), Some("d.mrc"));
@@ -140,7 +181,13 @@ mod tests {
 
     #[test]
     fn test_history_message_is_json() {
-        assert_eq!(history_message(true, Some("a <b>.mrc")), r#"{"type":"history","back":true,"previous":"a \u003cb\u003e.mrc"}"#);
-        assert_eq!(history_message(false, None), r#"{"type":"history","back":false,"previous":""}"#);
+        assert_eq!(
+            history_message(true, Some("a <b>.mrc")),
+            r#"{"type":"history","back":true,"previous":"a \u003cb\u003e.mrc"}"#
+        );
+        assert_eq!(
+            history_message(false, None),
+            r#"{"type":"history","back":false,"previous":""}"#
+        );
     }
 }
